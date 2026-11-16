@@ -1,0 +1,1639 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+"""
+KIAudit Daemon (Phase 2a, Kern)
+
+Liest den Endpoint-Security-Strom von /usr/bin/eslogger, filtert sofort im
+Speicher, ordnet jedes Ereignis einem KI-Agenten oder dem Benutzer zu und
+schreibt:
+  roh/JJJJ-MM-TT.jsonl          gekürztes Rohprotokoll mit Hash-Kette
+  agenten/<name>/JJJJ-MM-TT.log lesbar, pro Minute zusammengefasst
+  terminal/JJJJ-MM-TT.log       Programmstarts unter Terminal
+  hintergrund/verlauf.log       Registrierung von Hintergrundobjekten
+  system/JJJJ-MM-TT.log         Daemon, Lücken, heikle Pfade, Computer Use
+  WARNUNGEN.log                 alle WARNUNG-Zeilen, fortlaufend
+
+Python 3.9 (macOS /usr/bin/python3), nur Standardbibliothek.
+
+Betriebsarten:
+  live:        sudo /usr/bin/python3 -I kiaudit_daemon.py
+  nachspielen: python3 kiaudit_daemon.py --eingabe aufnahme.jsonl \
+                 --ausgabe /tmp/kiaudit-test --home /Users/<name> --konfig agenten.conf
+"""
+
+import argparse
+import calendar
+import collections
+import ctypes
+import gzip
+import hashlib
+import json
+import os
+import pwd
+import queue
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+VERSION = "2a-1"
+
+ESLOGGER = "/usr/bin/eslogger"
+LOGSTREAM = "/usr/bin/log"
+STD_KONFIG = "/Library/Application Support/KIAudit/agenten.conf"
+STD_LOGS = "/Library/Logs/KIAudit"
+STD_ZUSTAND = "/Library/Application Support/KIAudit/zustand.json"
+GRUPPE_ADMIN = 80  # Gruppe admin: Benutzer*in kann lesen, nicht schreiben
+
+ES_EREIGNISSE = [
+    "create", "rename", "unlink", "close", "clone", "copyfile", "link", "truncate",
+    "exec", "fork", "exit",
+    "btm_launch_item_add", "btm_launch_item_remove", "tcc_modify",
+]
+DATEI_EREIGNISSE = {"create", "rename", "unlink", "close", "clone", "copyfile", "link", "truncate"}
+
+SEQ_RE = re.compile(rb'"global_seq_num":(\d+)')
+ROH_NAME_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?$")
+STUFEN = {"INFO": 0, "HINWEIS": 1, "WARNUNG": 2}
+
+BTM_TYP = {0: "Benutzerobjekt", 1: "App", 2: "Anmeldeobjekt", 3: "LaunchAgent", 4: "LaunchDaemon"}
+
+
+# --------------------------------------------------------------------------
+# Hilfsfunktionen
+# --------------------------------------------------------------------------
+
+_zeit_cache = {}
+
+
+def es_zeit(s):
+    """ES-Zeit '2026-11-16T11:06:48.996559Z' (auch 9 Nachkommastellen) -> Epoche."""
+    if not s or len(s) < 19:
+        return None
+    sek = s[:19]
+    basis = _zeit_cache.get(sek)
+    if basis is None:
+        try:
+            basis = calendar.timegm(time.strptime(sek, "%Y-%m-%dT%H:%M:%S"))
+        except ValueError:
+            return None
+        if len(_zeit_cache) > 4096:
+            _zeit_cache.clear()
+        _zeit_cache[sek] = basis
+    bruch = 0.0
+    if len(s) > 20 and s[19] == ".":
+        ziffern = re.match(r"\d+", s[20:])
+        if ziffern:
+            bruch = int(ziffern.group(0)[:6].ljust(6, "0")) / 1e6
+    return basis + bruch
+
+
+def zeit_lokal(ts):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+
+
+def datum_lokal(ts):
+    return time.strftime("%Y-%m-%d", time.localtime(ts))
+
+
+def minute_von(ts):
+    return int(ts // 60)
+
+
+def feld(s):
+    """Feld für das Zeilenformat: kein | und keine Zeilenumbrüche."""
+    s = "" if s is None else str(s)
+    return s.replace("|", "¦").replace("\n", "\\n").replace("\r", "\\r")
+
+
+def datei_pfad(obj):
+    if not isinstance(obj, dict):
+        return None
+    return obj.get("path")
+
+
+def proc_infos(proc):
+    at = proc.get("audit_token") or {}
+    rt = proc.get("responsible_audit_token") or {}
+    pid = at.get("pid")
+    return {
+        "pid": pid,
+        "pp": proc.get("ppid"),
+        "rp": rt.get("pid", pid),
+        "x": (proc.get("executable") or {}).get("path", "") or "",
+        "sid": proc.get("signing_id"),
+        "tid": proc.get("team_id"),
+    }
+
+
+def _proc_pidpath_fabrik():
+    """Programmpfad eines laufenden Prozesses über libproc (nur macOS)."""
+    try:
+        lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        fn = lib.proc_pidpath
+        fn.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+        fn.restype = ctypes.c_int
+
+        def nachschlagen(pid):
+            if not pid or pid <= 0:
+                return None
+            puffer = ctypes.create_string_buffer(4096)
+            n = fn(int(pid), puffer, 4096)
+            if n <= 0:
+                return None
+            return puffer.value.decode("utf-8", "replace")
+        return nachschlagen
+    except Exception:
+        return lambda pid: None
+
+
+# --------------------------------------------------------------------------
+# Konfiguration (agenten.conf)
+# --------------------------------------------------------------------------
+
+class Konfig(object):
+    def __init__(self, pfad, home):
+        with open(pfad, encoding="utf-8") as f:
+            roh = json.load(f)
+        self.home = home.rstrip("/")
+        x = self.erweitern
+
+        self.agenten = []
+        self.profil = {}
+        for a in roh.get("agenten", []):
+            p = dict(a)
+            p["klasse"] = a.get("klasse", "desktop")
+            p["app_pfad"] = x(a["app_pfad"]) if a.get("app_pfad") else ""
+            p["signing_ids"] = set(a.get("signing_ids", []))
+            p["team_ids"] = set(a.get("team_ids", []))
+            p["eigenbetrieb_pfade"] = tuple(x(q) for q in a.get("eigenbetrieb_pfade", []))
+            wege = []
+            for w in a.get("schreibwege", []):
+                w2 = dict(w)
+                w2["_tmp"] = re.compile(w["tmp_regex"]) if w.get("tmp_regex") else None
+                w2["_prog"] = re.compile(w["programm_regex"]) if w.get("programm_regex") else None
+                wege.append(w2)
+            if not wege:
+                wege.append({"name": "App", "signing_id": "*", "_tmp": None, "_prog": None})
+            p["schreibwege"] = wege
+            p["_exec"] = [(re.compile(m["programm_regex"]),
+                           re.compile(m["arg_regex"]) if m.get("arg_regex") else None)
+                          for m in a.get("exec_muster", [])]
+            p["_unterdr"] = [(re.compile(m["programm_regex"]),
+                              re.compile(m["arg_regex"]) if m.get("arg_regex") else None)
+                             for m in a.get("exec_unterdruecken", [])]
+            cu = a.get("computer_use") or {}
+            p["cu"] = cu if cu.get("aktiv") else None
+            self.agenten.append(p)
+            self.profil[p["name"]] = p
+
+        self.desktop = [p for p in self.agenten if p["klasse"] == "desktop"]
+        self.cli = [p for p in self.agenten if p["klasse"] == "cli"]
+        self.server = [p for p in self.agenten if p["klasse"] == "modellserver"]
+
+        ki = roh.get("ki_erkennung", {})
+        self.ki_teams = dict(ki.get("team_ids", {}))
+        self.ki_regex = re.compile(ki["pfad_regex"]) if ki.get("pfad_regex") else None
+        self.ki_ausnahmen = re.compile(ki["ausnahmen_regex"]) if ki.get("ausnahmen_regex") else None
+
+        self.heikel = tuple(x(h) for h in roh.get("heikle_pfade", []))
+        self.eigene_pfade = tuple(x(h) for h in roh.get("eigene_pfade", []))
+        self.terminal_apps = tuple(roh.get("terminal_apps", []))
+        self.rauschen = set((roh.get("rauschen") or {}).get("signing_ids", []))
+        self.tmp_allgemein = [re.compile(r) for r in roh.get("tmp_regex_allgemein", [])]
+        self.tmp_ablauf = float(roh.get("tmp_ablauf_sekunden", 120))
+        self.schwellen = dict(roh.get("schwellen", {}))
+        self.geheim = []
+        for r in roh.get("argumente_entfernen_regex", []):
+            if r.startswith("_info"):
+                continue
+            self.geheim.append(re.compile(r))
+
+        # Signale für Computer Use
+        self.cu_es_signale = []   # (agentname, signalname, signing_id)
+        self.cu_log_signale = []  # (agentname, signalname, praedikat)
+        self.cu_exec_signale = []  # (agentname, signalname, programm_regex)
+        for p in self.agenten:
+            if not p["cu"]:
+                continue
+            for s in p["cu"].get("signale", []):
+                if not s.get("aktiv"):
+                    continue
+                if s.get("art") == "es_prozess":
+                    self.cu_es_signale.append((p["name"], s.get("name", "es"), s.get("signing_id")))
+                elif s.get("art") == "es_exec" and s.get("programm_regex"):
+                    self.cu_exec_signale.append((p["name"], s.get("name", "exec"), re.compile(s["programm_regex"])))
+                elif s.get("art") == "unified_log":
+                    self.cu_log_signale.append((p["name"], s.get("name", "log"), s.get("praedikat")))
+        self.cu_signal_bytes = [s[2].encode() for s in self.cu_es_signale if s[2]]
+
+    def erweitern(self, p):
+        if p.startswith("~/") or p == "~":
+            return self.home + p[1:]
+        return p
+
+    def kurz(self, p):
+        """Pfad für lesbare Zeilen: /Users/<name> -> ~"""
+        if p is None:
+            return ""
+        if p == self.home or p.startswith(self.home + "/"):
+            return "~" + p[len(self.home):]
+        return p
+
+    @staticmethod
+    def unter(pfad, praefixe):
+        if not pfad:
+            return False
+        for h in praefixe:
+            if h.endswith("/"):
+                if pfad.startswith(h) or pfad + "/" == h:
+                    return True
+            elif pfad == h or pfad.startswith(h):
+                return True
+        return False
+
+    def ist_heikel(self, pfad):
+        if not pfad:
+            return False
+        for h in self.heikel:
+            if h.endswith("/"):
+                if pfad.startswith(h) or pfad + "/" == h:
+                    return True
+            elif pfad == h:
+                return True
+        return False
+
+    def ist_tmp(self, pfad):
+        return any(r.search(pfad) for r in self.tmp_allgemein)
+
+    def entfernen(self, text):
+        def ersetzen(m):
+            d = m.groupdict()
+            return (d.get("v") or "") + "[ENTFERNT]" + (d.get("n") or "")
+        for r in self.geheim:
+            text = r.sub(ersetzen, text)
+        return text
+
+
+# --------------------------------------------------------------------------
+# Prozessbaum (nur im Speicher)
+# --------------------------------------------------------------------------
+
+class Prozessbaum(object):
+    def __init__(self, nachschlagen):
+        self.k = {}
+        self.nachschlagen = nachschlagen
+
+    def _neu(self, pid, ppid, exe, sid, tid, jetzt):
+        n = {"ppid": ppid, "exe": exe or "", "sid": sid, "tid": tid,
+             "agent": None, "args": "", "t": jetzt}
+        par = self.k.get(ppid)
+        if par is not None and par["agent"]:
+            n["agent"] = par["agent"]
+        self.k[pid] = n
+        return n
+
+    def merke(self, i, jetzt):
+        pid = i["pid"]
+        if pid is None:
+            return None
+        n = self.k.get(pid)
+        if n is None:
+            return self._neu(pid, i["pp"], i["x"], i["sid"], i["tid"], jetzt)
+        if i["x"] and n["exe"] != i["x"]:
+            n["exe"], n["sid"], n["tid"] = i["x"], i["sid"], i["tid"]
+        if i["pp"] is not None:
+            n["ppid"] = i["pp"]
+        n["t"] = jetzt
+        return n
+
+    def fork(self, kind, jetzt):
+        """Kind ersetzt einen alten Eintrag mit gleicher pid und erbt das Agenten-Label."""
+        pid = kind["pid"]
+        if pid is None:
+            return None
+        self.k.pop(pid, None)
+        return self._neu(pid, kind["pp"], kind["x"], kind["sid"], kind["tid"], jetzt)
+
+    def exec(self, vorher, ziel, args, jetzt):
+        n = self.merke(vorher, jetzt)
+        if n is None:
+            return None
+        n["exe"], n["sid"], n["tid"] = ziel["x"], ziel["sid"], ziel["tid"]
+        n["args"] = args
+        return n
+
+    def exit(self, pid):
+        self.k.pop(pid, None)
+
+    def exe_von(self, pid):
+        n = self.k.get(pid)
+        if n is not None and n["exe"]:
+            return n["exe"]
+        e = self.nachschlagen(pid)
+        if e:
+            if n is None:
+                self.k[pid] = {"ppid": None, "exe": e, "sid": None, "tid": None,
+                               "agent": None, "args": "", "t": 0}
+            else:
+                n["exe"] = e
+        return e or ""
+
+    def agent_von(self, pid):
+        schritte = 0
+        while pid and pid > 1 and schritte < 64:
+            n = self.k.get(pid)
+            if n is None:
+                return None
+            if n["agent"]:
+                return n["agent"]
+            pid = n["ppid"]
+            schritte += 1
+        return None
+
+    def aufraeumen(self, lebt):
+        for pid in list(self.k.keys()):
+            if not lebt(pid):
+                del self.k[pid]
+
+
+# --------------------------------------------------------------------------
+# Rohprotokoll mit Hash-Kette, täglicher Rotation und gzip
+# --------------------------------------------------------------------------
+
+class Roh(object):
+    def __init__(self, ordner, zustand_pfad, live):
+        self.ordner = ordner
+        self.zustand_pfad = zustand_pfad
+        self.live = live
+        self.f = None
+        self.datum = None
+        self.h = "0" * 64
+        self.meldungen = []
+        self.bytes_heute = 0
+        mache_ordner(ordner, live)
+        self._letzten_hash_laden()
+
+    def _dateien(self):
+        try:
+            namen = os.listdir(self.ordner)
+        except OSError:
+            return []
+        return sorted(n for n in namen if ROH_NAME_RE.match(n))
+
+    def _letzten_hash_laden(self):
+        dateien = self._dateien()
+        letzter = None
+        if dateien:
+            pfad = os.path.join(self.ordner, dateien[-1])
+            try:
+                if pfad.endswith(".gz"):
+                    with gzip.open(pfad, "rt", encoding="utf-8") as f:
+                        for zeile in f:
+                            if zeile.strip():
+                                letzter = zeile
+                else:
+                    letzter = letzte_zeile(pfad)
+            except Exception as e:
+                self.meldungen.append(("WARNUNG", "Rohprotokoll nicht lesbar: %s (%s)" % (dateien[-1], e)))
+        if letzter:
+            try:
+                self.h = json.loads(letzter)["h"]
+            except Exception:
+                self.meldungen.append(("WARNUNG", "Letzte Rohzeile ohne gültigen Hash in %s" % dateien[-1]))
+        z = lade_json(self.zustand_pfad)
+        if z.get("h") and z["h"] != self.h:
+            self.meldungen.append(("WARNUNG", "Hash im Zustand (%s…) passt nicht zur letzten Rohzeile (%s…). "
+                                   "Rohprotokoll verändert oder Zustand veraltet." % (z["h"][:12], self.h[:12])))
+
+    def _wechsel(self, datum):
+        if self.f:
+            self.f.flush()
+            os.fsync(self.f.fileno())
+            self.f.close()
+        pfad = os.path.join(self.ordner, datum + ".jsonl")
+        neu = not os.path.exists(pfad) or os.path.getsize(pfad) == 0
+        self.f = oeffne_anhang(pfad, self.live)
+        self.datum = datum
+        self.bytes_heute = os.path.getsize(pfad)
+        if neu:
+            self._schreibe_roh({"e": "kopf", "datei": datum + ".jsonl", "vorher": self.h, "v": VERSION})
+        self.packen()
+
+    def packen(self):
+        """Rohdateien, die älter als gestern sind, mit gzip packen."""
+        if not self.datum:
+            return
+        grenze = self.datum_minus_1()
+        for n in self._dateien():
+            m = ROH_NAME_RE.match(n)
+            if m.group(2) or m.group(1) >= grenze:
+                continue
+            quelle = os.path.join(self.ordner, n)
+            ziel = quelle + ".gz"
+            tmp = ziel + ".tmp"
+            with open(quelle, "rb") as fi, gzip.open(tmp, "wb", compresslevel=9) as fo:
+                while True:
+                    block = fi.read(1 << 20)
+                    if not block:
+                        break
+                    fo.write(block)
+            rechte(tmp, self.live)
+            os.rename(tmp, ziel)
+            os.unlink(quelle)
+
+    def datum_minus_1(self):
+        t = time.mktime(time.strptime(self.datum + " 12:00", "%Y-%m-%d %H:%M")) - 86400
+        return time.strftime("%Y-%m-%d", time.localtime(t))
+
+    def _schreibe_roh(self, rec):
+        rumpf = json.dumps(rec, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        self.h = hashlib.sha256((self.h + rumpf).encode("utf-8")).hexdigest()
+        zeile = rumpf[:-1] + ',"h":"' + self.h + '"}\n'
+        self.f.write(zeile)
+        self.bytes_heute += len(zeile.encode("utf-8"))
+
+    def schreibe(self, rec, ts):
+        d = datum_lokal(ts)
+        if d != self.datum:
+            self._wechsel(d)
+        rec = {k: v for k, v in rec.items() if v is not None}
+        if "t" not in rec:
+            rec["t"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+        self._schreibe_roh(rec)
+
+    def sichern(self):
+        if self.f:
+            self.f.flush()
+            try:
+                os.fsync(self.f.fileno())
+            except OSError:
+                pass
+        schreibe_json_atomar(self.zustand_pfad, {"h": self.h, "datum": self.datum,
+                                                 "zeit": int(time.time()), "v": VERSION}, self.live)
+
+    def schliessen(self):
+        self.sichern()
+        if self.f:
+            self.f.close()
+            self.f = None
+
+
+# --------------------------------------------------------------------------
+# Lesbare Protokolle
+# --------------------------------------------------------------------------
+
+class Lesbar(object):
+    """Zeitnahe Zeilen (system, terminal, Warnungen) sofort, Agentenzeilen pro Minute zusammengefasst."""
+
+    def __init__(self, ordner, konf, live):
+        self.o = ordner
+        self.k = konf
+        self.live = live
+        self.puffer = collections.OrderedDict()
+        self.tmp = {}
+        self.minute = None
+        s = konf.schwellen
+        self.sammel_ab = int(s.get("sammelzeile_ab_dateien_pro_ordner_und_minute", 20))
+        for unter in ("agenten", "terminal", "hintergrund", "system", "roh"):
+            mache_ordner(os.path.join(ordner, unter), live)
+
+    # --- Format ---
+    def zeile(self, ts, stufe, agent, quelle, aktion, ziel, ident):
+        return " | ".join([zeit_lokal(ts), stufe, feld(agent), feld(quelle), feld(aktion),
+                           feld(ziel), feld(ident)]) + "\n"
+
+    def _anhaengen(self, relpfad, text):
+        pfad = os.path.join(self.o, relpfad)
+        mache_ordner(os.path.dirname(pfad), self.live)
+        with oeffne_anhang(pfad, self.live) as f:
+            f.write(text)
+
+    # --- sofort geschriebene Zeilen ---
+    def warnung(self, ts, agent, quelle, aktion, ziel, ident):
+        z = self.zeile(ts, "WARNUNG", agent, quelle, aktion, ziel, ident)
+        self._anhaengen("WARNUNGEN.log", z)
+        self._anhaengen("system/%s.log" % datum_lokal(ts), z)
+
+    def system(self, ts, stufe, aktion, ziel="", ident="", agent="KIAudit", quelle="Daemon"):
+        if stufe == "WARNUNG":
+            return self.warnung(ts, agent, quelle, aktion, ziel, ident)
+        self._anhaengen("system/%s.log" % datum_lokal(ts),
+                        self.zeile(ts, stufe, agent, quelle, aktion, ziel, ident))
+
+    def terminal(self, ts, stufe, agent, quelle, aktion, ziel, ident):
+        self._anhaengen("terminal/%s.log" % datum_lokal(ts),
+                        self.zeile(ts, stufe, agent, quelle, aktion, ziel, ident))
+
+    def hintergrund(self, ts, stufe, agent, quelle, aktion, ziel, ident):
+        z = self.zeile(ts, stufe, agent, quelle, aktion, ziel, ident)
+        self._anhaengen("hintergrund/verlauf.log", z)
+        if stufe == "WARNUNG":
+            self._anhaengen("WARNUNGEN.log", z)
+
+    # --- Agentenpuffer ---
+    def _eintrag(self, ts, log, agent, quelle, aktion, ziel, seq, stufe, art, zusatz=None):
+        return {"ts": ts, "log": log, "agent": agent, "quelle": quelle, "aktion": aktion,
+                "ziel": ziel, "s0": seq, "s1": seq, "n": 1, "stufe": stufe, "art": art,
+                "zusatz": zusatz}
+
+    def _staerker(self, a, b):
+        return a if STUFEN.get(a, 0) >= STUFEN.get(b, 0) else b
+
+    def datei(self, ts, log, agent, quelle, aktion, ziel, seq, stufe="INFO", zusatz=None):
+        key = (log, agent, ziel)
+        e = self.puffer.get(key)
+        if e is None:
+            self.puffer[key] = self._eintrag(ts, log, agent, quelle, aktion, ziel, seq, stufe, "datei", zusatz)
+            return
+        e["n"] += 1
+        e["s1"] = seq
+        e["stufe"] = self._staerker(e["stufe"], stufe)
+        if zusatz and not e["zusatz"]:
+            e["zusatz"] = zusatz
+        alt = e["aktion"]
+        if aktion == alt:
+            return
+        if aktion == "geändert" and alt in ("angelegt", "heruntergeladen", "überschrieben", "kopiert"):
+            return
+        if aktion == "gelöscht":
+            e["aktion"] = alt + ", dann gelöscht" if "gelöscht" not in alt else alt
+            return
+        if alt == "angelegt" and aktion in ("heruntergeladen", "überschrieben"):
+            e["aktion"] = "heruntergeladen" if aktion == "heruntergeladen" else "angelegt"
+            return
+        e["aktion"] = aktion
+
+    def umbenennen(self, ts, log, agent, quelle, quelle_pfad, ziel_pfad, ueberschreibt, seq, stufe):
+        alt = self.puffer.pop((log, agent, quelle_pfad), None)
+        platzhalter = self.puffer.get((log, agent, ziel_pfad))
+        zusatz = "überschreibt bestehende Datei" if ueberschreibt else None
+        if platzhalter is not None and platzhalter["aktion"] == "angelegt":
+            # Ziel wurde in dieser Minute leer angelegt (z.B. Download-Platzhalter): kein Überschreiben
+            self.puffer.pop((log, agent, ziel_pfad))
+            zusatz = None
+        if alt is not None and alt["aktion"] in ("angelegt", "heruntergeladen", "überschrieben", "kopiert"):
+            alt["ziel"] = ziel_pfad
+            alt["s1"] = seq
+            if os.path.dirname(quelle_pfad) == os.path.dirname(ziel_pfad):
+                vorher = "zuerst als " + os.path.basename(quelle_pfad)
+            else:
+                vorher = "zuerst als " + self.k.kurz(quelle_pfad)
+            alt["zusatz"] = ", ".join(x for x in (alt["zusatz"], vorher, zusatz) if x)
+            alt["stufe"] = self._staerker(alt["stufe"], stufe)
+            self.puffer[(log, agent, ziel_pfad)] = alt
+            return
+        if alt is not None:
+            self.puffer[(log, agent, quelle_pfad)] = alt
+        self.puffer[(log, agent, quelle_pfad + "\x00" + ziel_pfad)] = self._eintrag(
+            ts, log, agent, quelle, "umbenannt", quelle_pfad + " → " + ziel_pfad, seq, stufe, "datei", zusatz)
+
+    def programmstart(self, ts, log, agent, quelle, befehl, prog, seq, stufe="INFO"):
+        self.puffer[(log, agent, "\x01exec", seq)] = self._eintrag(
+            ts, log, agent, quelle, "gestartet", befehl, seq, stufe, "exec:" + prog)
+
+    def notiz(self, ts, log, agent, quelle, aktion, ziel, seq, stufe="INFO"):
+        self.puffer[(log, agent, "\x02notiz", seq, aktion)] = self._eintrag(
+            ts, log, agent, quelle, aktion, ziel, seq, stufe, "notiz")
+
+    # --- Temp-Dateien (atomares Schreiben) ---
+    def tmp_merken(self, ts, log, agent, quelle, pfad, seq, stufe):
+        t = self.tmp.get(pfad)
+        if t is None:
+            self.tmp[pfad] = {"ts": ts, "log": log, "agent": agent, "quelle": quelle, "seq": seq, "stufe": stufe}
+        else:
+            t["stufe"] = self._staerker(t["stufe"], stufe)
+
+    def tmp_weg(self, pfad):
+        return self.tmp.pop(pfad, None)
+
+    # --- Ausgabe ---
+    def takt(self, ts, erzwingen=False):
+        m = minute_von(ts)
+        if self.minute is None:
+            self.minute = m
+        if not erzwingen and m == self.minute:
+            return
+        self.minute = m
+        # Temp-Dateien, die liegen bleiben, als normale Dateien melden
+        for pfad in list(self.tmp.keys()):
+            t = self.tmp[pfad]
+            if erzwingen or ts - t["ts"] > self.k.tmp_ablauf:
+                del self.tmp[pfad]
+                self.datei(t["ts"], t["log"], t["agent"], t["quelle"], "angelegt",
+                           pfad, t["seq"], t["stufe"], zusatz="Temp-Datei bleibt bestehen")
+        self.ausgeben()
+
+    def ausgeben(self):
+        if not self.puffer:
+            return
+        eintraege = list(self.puffer.values())
+        self.puffer.clear()
+        gruppen = collections.OrderedDict()
+        for e in eintraege:
+            if e["art"] == "datei":
+                ordner = os.path.dirname(e["ziel"].split(" → ")[-1])
+                g = ("d", e["log"], e["agent"], ordner)
+            elif e["art"].startswith("exec:"):
+                g = ("x", e["log"], e["agent"], e["art"][5:])
+            else:
+                g = ("n", id(e))
+            gruppen.setdefault(g, []).append(e)
+        zeilen = []
+        for g, liste in gruppen.items():
+            if g[0] in ("d", "x") and len(liste) >= self.sammel_ab:
+                zeilen.append(self._sammelzeile(g, liste))
+            else:
+                for e in liste:
+                    zeilen.append((e["s0"], e["log"], e["ts"], self._einzelzeile(e)))
+        zeilen.sort(key=lambda z: (z[1], z[2], z[0] if z[0] is not None else -1))
+        pro_datei = collections.OrderedDict()
+        for s0, log, ts, text in zeilen:
+            rel = "%s/%s.log" % (log, datum_lokal(ts))
+            pro_datei.setdefault(rel, []).append(text)
+        for rel, texte in pro_datei.items():
+            self._anhaengen(rel, "".join(texte))
+
+    def _ident(self, s0, s1):
+        if s0 is None:
+            return ""
+        return "#%d" % s0 if s0 == s1 or s1 is None else "#%d–%d" % (s0, s1)
+
+    def _einzelzeile(self, e):
+        aktion = e["aktion"]
+        if e["n"] > 1 and e["art"] == "datei" and e["aktion"].startswith("geändert"):
+            aktion += " (%d×)" % e["n"]
+        if e["zusatz"]:
+            aktion += " (%s)" % e["zusatz"]
+        ziel = " → ".join(self.k.kurz(t) for t in e["ziel"].split(" → ")) if e["art"] == "datei" else e["ziel"]
+        return self.zeile(e["ts"], e["stufe"], e["agent"], e["quelle"], aktion, ziel, self._ident(e["s0"], e["s1"]))
+
+    def _sammelzeile(self, g, liste):
+        s0 = min(e["s0"] for e in liste)
+        s1 = max(e["s1"] for e in liste)
+        ts = min(e["ts"] for e in liste)
+        stufe = "INFO"
+        for e in liste:
+            stufe = self._staerker(stufe, e["stufe"])
+        quellen = sorted(set(e["quelle"] for e in liste))
+        if g[0] == "d":
+            zaehler = collections.Counter(e["aktion"] for e in liste)
+            teile = ", ".join("%s %d" % (a, n) for a, n in zaehler.most_common())
+            aktion = "Sammel: %d Dateien (%s)" % (len(liste), teile)
+            ziel = self.k.kurz(g[3]) + "/"
+        else:
+            aktion = "Sammel: %d× gestartet" % len(liste)
+            ziel = g[3]
+        e0 = liste[0]
+        return (s0, e0["log"], ts, self.zeile(ts, stufe, e0["agent"], ",".join(quellen), aktion, ziel,
+                                             self._ident(s0, s1)))
+
+
+# --------------------------------------------------------------------------
+# Datei- und Rechtehilfen
+# --------------------------------------------------------------------------
+
+def mache_ordner(pfad, live):
+    if not os.path.isdir(pfad):
+        os.makedirs(pfad, 0o750, exist_ok=True)
+        if live:
+            try:
+                os.chown(pfad, 0, GRUPPE_ADMIN)
+                os.chmod(pfad, 0o750)
+            except OSError:
+                pass
+
+
+def rechte(pfad, live):
+    if live:
+        try:
+            os.chown(pfad, 0, GRUPPE_ADMIN)
+            os.chmod(pfad, 0o640)
+        except OSError:
+            pass
+
+
+def oeffne_anhang(pfad, live):
+    neu = not os.path.exists(pfad)
+    f = open(pfad, "a", encoding="utf-8")
+    if neu:
+        rechte(pfad, live)
+    return f
+
+
+def letzte_zeile(pfad):
+    with open(pfad, "rb") as f:
+        f.seek(0, 2)
+        groesse = f.tell()
+        block = min(groesse, 65536)
+        f.seek(groesse - block)
+        daten = f.read()
+    zeilen = [z for z in daten.split(b"\n") if z.strip()]
+    return zeilen[-1].decode("utf-8") if zeilen else None
+
+
+def lade_json(pfad):
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def schreibe_json_atomar(pfad, daten, live):
+    mache_ordner(os.path.dirname(pfad), False)
+    tmp = pfad + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(daten, f)
+    if live:
+        try:
+            os.chown(tmp, 0, 0)
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+    os.rename(tmp, pfad)
+
+
+def ordnergroesse(pfad):
+    summe = 0
+    for wurzel, _, dateien in os.walk(pfad):
+        for d in dateien:
+            try:
+                summe += os.lstat(os.path.join(wurzel, d)).st_size
+            except OSError:
+                pass
+    return summe
+
+
+# --------------------------------------------------------------------------
+# Kern
+# --------------------------------------------------------------------------
+
+class Daemon(object):
+    def __init__(self, konf, logs, zustand, live, nachschlagen):
+        self.k = konf
+        self.live = live
+        self.logs = logs
+        self.baum = Prozessbaum(nachschlagen)
+        self.roh = Roh(os.path.join(logs, "roh"), zustand, live)
+        self.les = Lesbar(logs, konf, live)
+        self.eigene_pids = set()
+        self.letzte_seq = None
+        self.jetzt = time.time()
+        self.agent_pfade = collections.OrderedDict()   # Pfad -> Agent (zuletzt von Agent geschrieben)
+        self.gemeldet = set()                          # (datum, art, schlüssel)
+        self.cu_bis = {}                               # Agent -> Ende des Computer-Use-Fensters
+        self.cu_laeufer = {}                           # pid des CU-Helfers -> Agent
+        self.eigen = collections.Counter()             # (agent, ordner) -> Anzahl Eigenbetrieb pro Minute
+        self.eigen_minute = None
+        self.masse = {}                                # (agent, minute) -> [änderungen, löschungen]
+        self.zaehler = collections.Counter()           # Ereignisse pro Typ im 10-Min-Fenster
+        self.mittel = {}
+        self.statistik = collections.Counter()
+        self.letzter_puls = None
+        self.letzte_pruefung = None
+        s = konf.schwellen
+        self.w_aend = int(s.get("warnung_aenderungen_pro_agent_und_minute", 500))
+        self.w_loesch = int(s.get("warnung_loeschungen_pro_agent_und_minute", 50))
+        self.w_gesamt = int(s.get("speicher_gesamt_warnung_mb", 2048)) * 1024 * 1024
+        self.w_tag = int(s.get("roh_pro_tag_warnung_mb", 200)) * 1024 * 1024
+        self.anstieg_faktor = float(s.get("anstieg_faktor", 10))
+        self.anstieg_min = int(s.get("anstieg_mindestens_pro_10min", 2000))
+
+    # ---------- Start / Stopp / Takt ----------
+    def start(self, ts, ereignisse, info=""):
+        self.jetzt = ts
+        self.roh.schreibe({"e": "start", "v": VERSION, "pid": os.getpid(),
+                           "ereignisse": ",".join(ereignisse)}, ts)
+        self.les.system(ts, "INFO", "Daemon gestartet", "Version %s, %s" % (VERSION, info))
+        for stufe, text in self.roh.meldungen:
+            self.les.system(ts, stufe, text)
+            self.roh.schreibe({"e": "meldung", "stufe": stufe, "text": text}, ts)
+
+    def stopp(self, ts, grund):
+        self.les.takt(ts, erzwingen=True)
+        self.eigen_ausgeben(ts)
+        self.roh.schreibe({"e": "stopp", "grund": grund, "statistik": dict(self.statistik)}, ts)
+        self.les.system(ts, "HINWEIS", "Daemon beendet", grund)
+        self.roh.schliessen()
+
+    def takt(self, ts):
+        if ts is None:
+            return
+        self.jetzt = ts
+        self.les.takt(ts)
+        m = minute_von(ts)
+        if self.eigen_minute is None:
+            self.eigen_minute = m
+        if m != self.eigen_minute:
+            self.eigen_minute = m
+            self.eigen_ausgeben(ts)
+        if self.letzter_puls is None:
+            self.letzter_puls = ts
+        if ts - self.letzter_puls >= 60:
+            self.letzter_puls = ts
+            self.roh.schreibe({"e": "puls", "seq": self.letzte_seq,
+                               "n": self.statistik["gelesen"], "k": self.statistik["behalten"]}, ts)
+            self.roh.sichern()
+        # Computer-Use-Fenster ablaufen lassen
+        for agent, bis in list(self.cu_bis.items()):
+            if ts > bis:
+                del self.cu_bis[agent]
+                self.les.system(ts, "INFO", "Computer-Use-Fenster beendet", agent, agent=agent, quelle="Computer Use")
+                self.roh.schreibe({"e": "cu", "a": agent, "aktiv": False}, ts)
+        if self.letzte_pruefung is None:
+            self.letzte_pruefung = ts
+        if ts - self.letzte_pruefung >= 600:
+            self.letzte_pruefung = ts
+            self.pruefen(ts)
+
+    def pruefen(self, ts):
+        """Speicherwächter und Anstiegserkennung, alle 10 Minuten."""
+        heute = datum_lokal(ts)
+        gesamt = ordnergroesse(self.logs)
+        if gesamt > self.w_gesamt and self.einmal(heute, "speicher", "gesamt"):
+            self.meldung(ts, "WARNUNG", "Speicher: KIAudit belegt %d MB (Grenze %d MB)"
+                         % (gesamt // 1048576, self.w_gesamt // 1048576), self.logs)
+        if self.roh.bytes_heute > self.w_tag and self.einmal(heute, "speicher", "tag"):
+            self.meldung(ts, "WARNUNG", "Speicher: Rohprotokoll heute %d MB (Grenze %d MB)"
+                         % (self.roh.bytes_heute // 1048576, self.w_tag // 1048576), "roh/%s.jsonl" % heute)
+        for typ, n in self.zaehler.items():
+            m = self.mittel.get(typ)
+            if m is not None and n > self.anstieg_min and n > self.anstieg_faktor * max(m, 1.0) \
+                    and self.einmal(heute, "anstieg", typ):
+                self.meldung(ts, "HINWEIS", "Starker Anstieg bei Ereignistyp %s: %d in 10 Min. (sonst ≈ %d)"
+                             % (typ, n, int(m)), typ)
+            self.mittel[typ] = n if m is None else 0.8 * m + 0.2 * n
+        for typ in list(self.mittel.keys()):
+            if typ not in self.zaehler:
+                self.mittel[typ] *= 0.8
+        self.zaehler.clear()
+        if self.live:
+            self.baum.aufraeumen(lebt)
+
+    def meldung(self, ts, stufe, text, ziel="", agent="KIAudit", quelle="Daemon", ident=""):
+        self.les.system(ts, stufe, text, ziel, ident, agent=agent, quelle=quelle)
+        self.roh.schreibe({"e": "meldung", "stufe": stufe, "text": text, "ziel": ziel, "a": agent}, ts)
+
+    def einmal(self, datum, art, schluessel):
+        k = (datum, art, schluessel)
+        if k in self.gemeldet:
+            return False
+        if len(self.gemeldet) > 10000:
+            self.gemeldet = set(x for x in self.gemeldet if x[0] == datum)
+        self.gemeldet.add(k)
+        return True
+
+    # ---------- Sequenzprüfung ----------
+    def seq_pruefen(self, seq, ts):
+        if seq is None:
+            return
+        vorher = self.letzte_seq
+        self.letzte_seq = seq
+        if vorher is None:
+            return
+        if seq == vorher + 1:
+            return
+        if seq <= vorher:
+            self.meldung(ts, "HINWEIS", "ES-Zähler neu begonnen (eslogger neu gestartet?), vorher %d, jetzt %d"
+                         % (vorher, seq), ident="#%d" % seq)
+            self.roh.schreibe({"e": "seq_neu", "vorher": vorher, "jetzt": seq}, ts)
+        else:
+            fehlend = seq - vorher - 1
+            self.meldung(ts, "WARNUNG", "Lücke im ES-Strom: %d Ereignisse fehlen" % fehlend,
+                         ident="#%d–%d" % (vorher + 1, seq - 1))
+            self.roh.schreibe({"e": "luecke", "von": vorher + 1, "bis": seq - 1}, ts)
+
+    # ---------- Zuordnung ----------
+    def _passt_desktop(self, p, exe, sid, tid):
+        return (sid is not None and sid in p["signing_ids"]) or (tid is not None and tid in p["team_ids"]) \
+            or (p["app_pfad"] and exe.startswith(p["app_pfad"]))
+
+    def zuordnen(self, i):
+        """Liefert (profil oder None, quelle). Reihenfolge: Prozess selbst, responsible, Vorfahren."""
+        exe, sid, tid, pid, rpid = i["x"], i["sid"], i["tid"], i["pid"], i["rp"]
+        for p in self.k.desktop:
+            if self._passt_desktop(p, exe, sid, tid):
+                return p, None
+        rexe = ""
+        if rpid and rpid != pid:
+            rexe = self.baum.exe_von(rpid)
+            rn = self.baum.k.get(rpid) or {}
+            for p in self.k.desktop:
+                if self._passt_desktop(p, rexe, rn.get("sid"), rn.get("tid")):
+                    return p, None
+        # Vorfahren: CLI-Label oder Desktop-App als Elternteil (z.B. Claude -> Helpers/disclaimer -> Kind)
+        n = self.baum.k.get(pid)
+        if n is not None and n["agent"] and n["agent"] in self.k.profil:
+            return self.k.profil[n["agent"]], "CLI"
+        vor = i["pp"] if i["pp"] is not None else (n["ppid"] if n else None)
+        schritte = 0
+        while vor and vor > 1 and schritte < 64:
+            v = self.baum.k.get(vor)
+            if v is None:
+                break
+            if v["agent"] and v["agent"] in self.k.profil:
+                return self.k.profil[v["agent"]], "CLI"
+            for p in self.k.desktop:
+                if self._passt_desktop(p, v["exe"], v["sid"], v["tid"]):
+                    return p, "Kindprozess"
+            vor = v["ppid"]
+            schritte += 1
+        if not rexe:
+            rexe = exe
+        if self.k.terminal_apps and rexe.startswith(self.k.terminal_apps):
+            return None, "Terminal"
+        return None, os.path.basename(exe) or "?"
+
+    def schreibweg(self, p, i, name):
+        for w in p["schreibwege"]:
+            wsid = w.get("signing_id")
+            if wsid and wsid != "*" and wsid != i["sid"]:
+                continue
+            if w["_prog"] is not None and not w["_prog"].search(i["x"]):
+                continue
+            if w["_tmp"] is not None and not w["_tmp"].search(name or ""):
+                continue
+            return w
+        return {"name": "App", "_tmp": None}
+
+    def cu_agent(self, ts):
+        for a, bis in self.cu_bis.items():
+            if ts <= bis:
+                return a
+        return None
+
+    def cu_aktivieren(self, ts, agent, signal_name, offen=False):
+        """offen=True: Fenster bleibt offen, bis der Helfer endet; danach noch fenster_sekunden."""
+        p = self.k.profil.get(agent)
+        fenster = float(((p or {}).get("cu") or {}).get("fenster_sekunden", 120))
+        if agent not in self.cu_bis:
+            self.les.system(ts, "HINWEIS", "Computer Use aktiv", "Signal: " + signal_name,
+                            agent=agent, quelle="Computer Use")
+            self.les.notiz(ts, "agenten/" + agent, agent, "Computer Use", "Computer Use aktiv",
+                           "Signal: " + signal_name, None, "HINWEIS")
+            self.roh.schreibe({"e": "cu", "a": agent, "aktiv": True, "signal": signal_name}, ts)
+        if offen:
+            self.cu_bis[agent] = float("inf")
+        elif self.cu_bis.get(agent) == float("inf") and agent in self.cu_laeufer.values():
+            pass
+        else:
+            bis = ts + fenster
+            alt = self.cu_bis.get(agent, 0)
+            self.cu_bis[agent] = bis if alt == float("inf") else max(alt, bis)
+
+    def ist_gui_app(self, i):
+        return i["pp"] == 1 and i["rp"] == i["pid"] and ".app/Contents/MacOS/" in i["x"] \
+            and not i["x"].startswith("/System/Library/") and i["sid"] not in self.k.rauschen
+
+    def ki_verdacht(self, i):
+        tid = i["tid"]
+        if tid and tid in self.k.ki_teams:
+            return "Team %s (%s)" % (tid, self.k.ki_teams[tid])
+        if self.k.ki_regex is None:
+            return None
+        exe = i["x"]
+        if self.k.ki_ausnahmen is not None and self.k.ki_ausnahmen.search(exe):
+            return None
+        teile = [t for t in exe.split("/") if t.endswith(".app")] + [os.path.basename(exe)]
+        for t in teile:
+            if self.k.ki_regex.search(t):
+                return "Name «%s»" % t
+        return None
+
+    # ---------- Ereignis verarbeiten ----------
+    def verarbeite(self, zeile, wanduhr=None):
+        self.statistik["gelesen"] += 1
+        m = SEQ_RE.search(zeile)
+        seq = int(m.group(1)) if m else None
+        ts_vorab = wanduhr if wanduhr is not None else self.jetzt
+        self.seq_pruefen(seq, ts_vorab)
+
+        # Vorfilter ohne JSON-Parsing: unveränderte close-Ereignisse (≈ 90 % des Stroms)
+        if b'"modified":false' in zeile and not any(b in zeile for b in self.k.cu_signal_bytes):
+            self.zaehler["close"] += 1
+            return
+
+        try:
+            d = json.loads(zeile)
+        except ValueError:
+            self.statistik["kaputt"] += 1
+            return
+        ev_alle = d.get("event") or {}
+        if not ev_alle:
+            return
+        typ = next(iter(ev_alle))
+        ev = ev_alle[typ] or {}
+        self.zaehler[typ] += 1
+        proc = d.get("process") or {}
+        i = proc_infos(proc)
+        zs = d.get("time", "")
+        ts = es_zeit(zs) if wanduhr is None else wanduhr
+        if ts is None:
+            ts = self.jetzt
+        self.jetzt = ts
+
+        # eigene Prozesse ignorieren (sonst Rückkopplung beim Schreiben der Protokolle)
+        if i["pid"] in self.eigene_pids:
+            if typ == "fork":
+                kind = proc_infos((ev.get("child") or {}))
+                if kind["pid"]:
+                    self.eigene_pids.add(kind["pid"])
+            return
+
+        if typ == "fork":
+            kind = proc_infos(ev.get("child") or {})
+            self.baum.merke(i, ts)
+            self.baum.fork(kind, ts)
+            return
+        if typ == "exit":
+            self.baum.exit(i["pid"])
+            a_cu = self.cu_laeufer.pop(i["pid"], None)
+            if a_cu is not None:
+                self.cu_aktivieren(ts, a_cu, "Helfer beendet", offen=False)
+            return
+
+        self.baum.merke(i, ts)
+        basis = {"t": zs, "s": seq, "e": typ}
+
+        if typ == "exec":
+            return self.bei_exec(ev, i, basis, ts, seq)
+        if typ in DATEI_EREIGNISSE:
+            return self.bei_datei(typ, ev, i, basis, ts, seq)
+        if typ in ("btm_launch_item_add", "btm_launch_item_remove"):
+            return self.bei_btm(typ, ev, i, basis, ts, seq)
+        if typ == "tcc_modify":
+            return self.bei_tcc(ev, i, basis, ts, seq)
+
+    def _roh(self, basis, i, agent, **mehr):
+        rec = dict(basis)
+        rec.update({"pid": i["pid"], "pp": i["pp"], "rp": i["rp"], "x": i["x"],
+                    "sid": i["sid"], "tid": i["tid"], "a": agent})
+        rec.update(mehr)
+        self.roh.schreibe(rec, self.jetzt)
+        self.statistik["behalten"] += 1
+
+    # ---------- Dateiereignisse ----------
+    def bei_datei(self, typ, ev, i, basis, ts, seq):
+        # Signal für Computer Use (Prozess im Auftrag des Agenten, z.B. Sichern-Dialog)
+        for agent, sname, sid in self.k.cu_es_signale:
+            if i["sid"] == sid:
+                p, _ = self.zuordnen(i)
+                if p is not None and p["name"] == agent:
+                    self.cu_aktivieren(ts, agent, sname)
+
+        if typ == "close" and not ev.get("modified"):
+            return
+
+        p1, p2, ueber, aktion = self.datei_pfade(typ, ev)
+        if not p1 or p1.startswith("/dev/"):
+            return
+        pfade = [p for p in (p1, p2) if p]
+
+        # Schreibzugriffe auf die eigenen Protokolle durch fremde Prozesse
+        if any(Konfig.unter(p, self.k.eigene_pfade) for p in pfade):
+            profil, quelle = self.zuordnen(i)
+            agent = profil["name"] if profil else "Benutzer"
+            self._roh(basis, i, agent, p=p1, p2=p2, hk=1)
+            self.les.warnung(ts, agent, quelle or os.path.basename(i["x"]),
+                             "Zugriff auf KIAudit-Dateien: " + aktion, self.k.kurz(p2 or p1), "#%s" % seq)
+            return
+
+        heikel = any(self.k.ist_heikel(p) for p in pfade)
+        profil, quelle = self.zuordnen(i)
+
+        if profil is not None:
+            return self._datei_agent(typ, profil, quelle, i, basis, ts, seq, p1, p2, ueber, aktion, heikel)
+
+        # ---- Benutzerseite ----
+        cu = self.cu_agent(ts)
+        ziel = p2 or p1
+        if cu and self.ist_gui_app(i) and ziel.startswith(self.k.home + "/") \
+                and not ziel.startswith(self.k.home + "/Library/"):
+            agent = "Benutzer/%s?" % cu
+            q = "Computer Use? (%s)" % os.path.basename(i["x"])
+            self._roh(basis, i, agent, p=p1, p2=p2, ue=1 if ueber else None, cu=1, hk=1 if heikel else None)
+            self._lesbar_datei(typ, "agenten/" + cu, agent, q, p1, p2, ueber, aktion, seq, ts,
+                               "WARNUNG" if heikel else "INFO", None)
+            return
+
+        if typ in ("unlink", "rename") and p1 in self.agent_pfade:
+            urheber = self.agent_pfade[p1]
+            self._roh(basis, i, "Benutzer", p=p1, p2=p2, ue=1 if ueber else None, von=urheber)
+            akt = "gelöscht" if typ == "unlink" else "umbenannt"
+            ziel_txt = self.k.kurz(p1) + ((" → " + self.k.kurz(p2)) if p2 else "")
+            self.les.notiz(ts, "agenten/" + urheber, "Benutzer", os.path.basename(i["x"]),
+                           "%s (Datei von %s)" % (akt, urheber), ziel_txt, seq)
+            if typ == "unlink":
+                self.agent_pfade.pop(p1, None)
+            return
+
+        if heikel and i["sid"] not in self.k.rauschen:
+            self._roh(basis, i, "Benutzer", p=p1, p2=p2, ue=1 if ueber else None, hk=1)
+            if not self.einmal(datum_lokal(ts), "heikel", (i["x"], typ, p1, p2)):
+                return  # gleiche Aktion desselben Programms heute schon gemeldet (z.B. Docker jede Minute)
+            self.les.system(ts, "INFO", "heikler Pfad: " + aktion,
+                            self.k.kurz(p1) + ((" → " + self.k.kurz(p2)) if p2 else ""),
+                            "#%s" % seq, agent="Benutzer", quelle=quelle)
+            return
+        # sonst: Systemrauschen / Benutzeraktivität -> verwerfen
+
+    def _datei_agent(self, typ, profil, quelle, i, basis, ts, seq, p1, p2, ueber, aktion, heikel):
+        agent = profil["name"]
+        name = os.path.basename(p1)
+        weg = self.schreibweg(profil, i, name)
+        wname = quelle if quelle in ("CLI", "Kindprozess") else weg["name"]
+        ziel = p2 or p1
+        eigen = Konfig.unter(ziel, profil["eigenbetrieb_pfade"]) and (not p2 or Konfig.unter(p1, profil["eigenbetrieb_pfade"]))
+        if eigen and not heikel:
+            # Eigenbetrieb (Caches, Einstellungen): nur gezählt, pro Minute eine Summenzeile im Rohprotokoll
+            self.eigen[(agent, self._eigen_ordner(ziel, profil))] += 1
+            self.statistik["eigenbetrieb"] += 1
+            return
+        self._roh(basis, i, agent, w=wname, p=p1, p2=p2, ue=1 if ueber else None, hk=1 if heikel else None)
+
+        stufe = "WARNUNG" if heikel else "INFO"
+        if heikel:
+            self.les.warnung(ts, agent, wname, "heikler Pfad: " + aktion,
+                             self.k.kurz(p1) + ((" → " + self.k.kurz(p2)) if p2 else ""), "#%s" % seq)
+        if eigen and not heikel:
+            return
+        self._masse_zaehlen(ts, agent, typ)
+        if typ != "unlink":
+            self.agent_pfade[ziel] = agent
+            self.agent_pfade.move_to_end(ziel)
+            if len(self.agent_pfade) > 50000:
+                self.agent_pfade.popitem(last=False)
+        else:
+            self.agent_pfade.pop(p1, None)
+        if profil.get("nur_erkennung"):
+            self._erkennung_melden(ts, profil, seq)
+        self._lesbar_datei(typ, "agenten/" + agent, agent, wname, p1, p2, ueber, aktion, seq, ts, stufe, weg)
+
+    def _lesbar_datei(self, typ, log, agent, quelle, p1, p2, ueber, aktion, seq, ts, stufe, weg):
+        """Atomares Schreiben (Temp-Datei + rename) wird zu einer Zeile zusammengefasst."""
+        def ist_tmp(pfad):
+            if weg is not None and weg.get("_tmp") is not None and weg["_tmp"].search(os.path.basename(pfad)):
+                return True
+            return self.k.ist_tmp(pfad)
+
+        if typ == "rename":
+            if ist_tmp(p1) or self.les.tmp_weg(p1) is not None:
+                self.les.tmp_weg(p1)
+                if weg is not None and weg.get("aktion"):
+                    akt = weg["aktion"]
+                else:
+                    akt = "überschrieben" if ueber else "angelegt"
+                platz = self.les.puffer.get((log, agent, p2))
+                zusatz = None
+                if ueber and akt != "überschrieben" and not (platz and platz["aktion"] == "angelegt"):
+                    zusatz = "überschreibt bestehende Datei"
+                if platz and platz["aktion"] == "angelegt":
+                    self.les.puffer.pop((log, agent, p2))
+                    if akt == "überschrieben":
+                        akt = "angelegt"
+                self.les.datei(ts, log, agent, quelle, akt, p2, seq, stufe, zusatz)
+                return
+            self.les.umbenennen(ts, log, agent, quelle, p1, p2, ueber, seq, stufe)
+            return
+        if typ in ("create", "close", "truncate") and ist_tmp(p1):
+            self.les.tmp_merken(ts, log, agent, quelle, p1, seq, stufe)
+            return
+        if typ == "unlink" and (self.les.tmp_weg(p1) is not None or ist_tmp(p1)):
+            return
+        if typ in ("clone", "copyfile", "link"):
+            self.les.datei(ts, log, agent, quelle, aktion, p2, seq, stufe, zusatz="von " + self.k.kurz(p1))
+            return
+        self.les.datei(ts, log, agent, quelle, aktion, p1, seq, stufe)
+
+    def datei_pfade(self, typ, ev):
+        """-> (pfad, zielpfad, überschreibt, aktion)"""
+        if typ == "close":
+            return datei_pfad(ev.get("target")), None, False, "geändert"
+        if typ == "truncate":
+            return datei_pfad(ev.get("target")), None, False, "geändert"
+        if typ == "unlink":
+            return datei_pfad(ev.get("target")), None, False, "gelöscht"
+        if typ == "create":
+            ziel = ev.get("destination") or {}
+            if "existing_file" in ziel:
+                return datei_pfad(ziel["existing_file"]), None, False, "angelegt"
+            np_ = ziel.get("new_path") or {}
+            ordner = datei_pfad(np_.get("dir")) or ""
+            return (ordner.rstrip("/") + "/" + np_.get("filename", "")) if ordner else None, None, False, "angelegt"
+        if typ == "rename":
+            q = datei_pfad(ev.get("source"))
+            ziel = ev.get("destination") or {}
+            if "existing_file" in ziel:
+                return q, datei_pfad(ziel["existing_file"]), True, "umbenannt"
+            np_ = ziel.get("new_path") or {}
+            ordner = datei_pfad(np_.get("dir")) or ""
+            return q, ordner.rstrip("/") + "/" + np_.get("filename", ""), False, "umbenannt"
+        if typ == "clone":
+            q = datei_pfad(ev.get("source"))
+            ordner = datei_pfad(ev.get("target_dir")) or ""
+            return q, ordner.rstrip("/") + "/" + (ev.get("target_name") or ""), False, "kopiert"
+        if typ == "copyfile":
+            q = datei_pfad(ev.get("source"))
+            if ev.get("target_file"):
+                return q, datei_pfad(ev["target_file"]), True, "kopiert"
+            ordner = datei_pfad(ev.get("target_dir")) or ""
+            return q, ordner.rstrip("/") + "/" + (ev.get("target_name") or ""), False, "kopiert"
+        if typ == "link":
+            q = datei_pfad(ev.get("source"))
+            ordner = datei_pfad(ev.get("target_dir")) or ""
+            return q, ordner.rstrip("/") + "/" + (ev.get("target_filename") or ""), False, "verknüpft"
+        return None, None, False, typ
+
+    def _eigen_ordner(self, pfad, profil):
+        for pr in profil["eigenbetrieb_pfade"]:
+            if pfad.startswith(pr):
+                rest = pfad[len(pr):].lstrip("/").split("/", 1)[0]
+                return self.k.kurz(pr.rstrip("/") + ("/" + rest if rest and "/" in pfad[len(pr):].lstrip("/") else ""))
+        return self.k.kurz(os.path.dirname(pfad))
+
+    def eigen_ausgeben(self, ts):
+        if not self.eigen:
+            return
+        pro_agent = collections.defaultdict(dict)
+        for (agent, ordner), n in self.eigen.items():
+            pro_agent[agent][ordner] = n
+        for agent, ordner in pro_agent.items():
+            self.roh.schreibe({"e": "eigen", "a": agent, "n": sum(ordner.values()),
+                               "o": dict(sorted(ordner.items(), key=lambda x: -x[1])[:15])}, ts)
+        self.eigen.clear()
+
+    def _masse_zaehlen(self, ts, agent, typ):
+        m = minute_von(ts)
+        z = self.masse.get((agent, m))
+        if z is None:
+            for k in [k for k in self.masse if k[1] < m - 1]:
+                del self.masse[k]
+            z = self.masse[(agent, m)] = [0, 0]
+        if typ == "unlink":
+            z[1] += 1
+            if z[1] == self.w_loesch:
+                self.meldung(ts, "WARNUNG", "Massenlöschung: %d Dateien in einer Minute" % z[1],
+                             agent=agent, quelle="Wächter")
+        else:
+            z[0] += 1
+            if z[0] == self.w_aend:
+                self.meldung(ts, "WARNUNG", "Massenänderung: %d Dateiereignisse in einer Minute" % z[0],
+                             agent=agent, quelle="Wächter")
+
+    def _erkennung_melden(self, ts, profil, seq):
+        m = profil.get("melden") or {}
+        if self.einmal(datum_lokal(ts), "erkennung", profil["name"]):
+            self.meldung(ts, m.get("stufe", "HINWEIS"), m.get("text", "Agent %s aktiv" % profil["name"]),
+                         agent=profil["name"], quelle="Erkennung", ident="#%s" % seq)
+
+    # ---------- Programmstarts ----------
+    def bei_exec(self, ev, i, basis, ts, seq):
+        tgt = proc_infos(ev.get("target") or {})
+        if tgt["pid"] is None:
+            tgt["pid"] = i["pid"]
+        args = ev.get("args") or []
+        befehl = self.k.entfernen(" ".join(a if isinstance(a, str) else str(a) for a in args))[:1000]
+        n = self.baum.exec(i, tgt, befehl, ts)
+        exe = tgt["x"]
+
+        neu_agent = None
+        if n is not None and not n["agent"]:
+            for p in self.k.cli:
+                for pr, ar in p["_exec"]:
+                    if pr.search(exe) and (ar is None or ar.search(befehl)):
+                        n["agent"] = p["name"]
+                        neu_agent = p
+                        break
+                if neu_agent:
+                    break
+        for p in self.k.server:
+            if any(pr.search(exe) and (ar is None or ar.search(befehl)) for pr, ar in p["_exec"]):
+                self._roh(basis, tgt, p["name"], cmd=befehl)
+                if self.einmal(datum_lokal(ts), "server", p["name"] + exe):
+                    self.les.system(ts, "INFO", "Modellserver gestartet", befehl, "#%s" % seq,
+                                    agent=p["name"], quelle="Inventar")
+                return
+
+        for agent_cu, sname, rx in self.k.cu_exec_signale:
+            if rx.search(exe):
+                self.cu_laeufer[tgt["pid"]] = agent_cu
+                self.cu_aktivieren(ts, agent_cu, sname, offen=True)
+
+        profil, quelle = self.zuordnen(tgt)
+        cwd = datei_pfad(ev.get("cwd"))
+
+        if profil is not None:
+            agent = profil["name"]
+            eigen = bool(profil["app_pfad"]) and exe.startswith(profil["app_pfad"])
+            # von launchd gestartete Dienste im Auftrag der App (XPC, z.B. MTLCompilerService)
+            if tgt["pp"] == 1 and tgt["rp"] != tgt["pid"] and quelle is None:
+                eigen = True
+            unterdr = any(pr.search(exe) and (ar is None or ar.search(befehl)) for pr, ar in profil["_unterdr"])
+            weg = quelle if quelle in ("CLI", "Kindprozess") else self.schreibweg(profil, tgt, "")["name"]
+            self._roh(basis, tgt, agent, w=weg, cmd=befehl, cwd=cwd,
+                      eb=1 if eigen else None, ud=1 if unterdr else None)
+            if profil.get("nur_erkennung"):
+                self._erkennung_melden(ts, profil, seq)
+            if neu_agent is not None:
+                self.les.system(ts, "INFO", "Agent gestartet", self.k.kurz(befehl), "#%s" % seq,
+                                agent=agent, quelle="CLI")
+                self.les.notiz(ts, "agenten/" + agent, agent, "CLI", "Agent gestartet",
+                               self.k.kurz(befehl), seq)
+                return
+            if eigen:
+                if profil["app_pfad"] and exe.startswith(profil["app_pfad"] + "Contents/MacOS/") and tgt["pp"] == 1:
+                    self.les.notiz(ts, "agenten/" + agent, agent, "App", "App gestartet",
+                                   self.k.kurz(exe), seq)
+                return
+            if unterdr:
+                return
+            self.les.programmstart(ts, "agenten/" + agent, agent, weg, self.k.kurz(befehl),
+                                   os.path.basename(exe), seq)
+            return
+
+        cu = self.cu_agent(ts)
+        if quelle == "Terminal":
+            agent = "Benutzer/%s?" % cu if cu else "Benutzer"
+            self._roh(basis, tgt, agent, w="Terminal", cmd=befehl, cwd=cwd, cu=1 if cu else None)
+            self.les.terminal(ts, "INFO", agent, "Terminal" if not cu else "Terminal, Computer Use?",
+                              "gestartet", self.k.kurz(befehl), "#%s" % seq)
+            return
+        if cu and self.ist_gui_app(tgt):
+            agent = "Benutzer/%s?" % cu
+            self._roh(basis, tgt, agent, w="Computer Use?", cmd=befehl, cu=1)
+            self.les.programmstart(ts, "agenten/" + cu, agent, "Computer Use?", self.k.kurz(befehl),
+                                   os.path.basename(exe), seq)
+            return
+
+        verdacht = self.ki_verdacht(tgt)
+        if verdacht:
+            self._roh(basis, tgt, "unbekannt", cmd=befehl, ki=verdacht)
+            if self.einmal(datum_lokal(ts), "neuer_agent", exe):
+                self.meldung(ts, "HINWEIS", "möglicher neuer Agent: %s" % verdacht, self.k.kurz(exe),
+                             agent="unbekannt", quelle="Erkennung", ident="#%s" % seq)
+
+    # ---------- Hintergrundobjekte ----------
+    def bei_btm(self, typ, ev, i, basis, ts, seq):
+        item = ev.get("item") or {}
+        instig = ev.get("instigator")
+        ii = proc_infos(instig) if isinstance(instig, dict) and instig.get("audit_token") else i
+        profil, quelle = self.zuordnen(ii)
+        agent = profil["name"] if profil else "Benutzer"
+        url = item.get("item_url") or ""
+        exep = ev.get("executable_path") or ""
+        art = BTM_TYP.get(item.get("item_type"), "Typ %s" % item.get("item_type"))
+        dazu = typ == "btm_launch_item_add"
+        if dazu:
+            stufe = "WARNUNG" if profil else "HINWEIS"
+        else:
+            stufe = "HINWEIS" if profil else "INFO"
+        self._roh(basis, ii, agent, url=url, prog=exep, art=art, dazu=dazu)
+        aktion = "%s %s" % (art, "registriert" if dazu else "entfernt")
+        ziel = self.k.kurz(url.replace("file://", "")) + ((" → " + self.k.kurz(exep)) if exep else "")
+        self.les.hintergrund(ts, stufe, agent, quelle if quelle else "App", aktion, ziel, "#%s" % seq)
+        if profil:
+            self.les.notiz(ts, "agenten/" + agent, agent, "Hintergrund", aktion, ziel, seq, stufe)
+
+    # ---------- TCC (Bedienungshilfen u.a.) ----------
+    def bei_tcc(self, ev, i, basis, ts, seq):
+        dienst = str(ev.get("service") or "")
+        ident = str(ev.get("identity") or "")
+        instig = ev.get("instigator")
+        ii = proc_infos(instig) if isinstance(instig, dict) and instig.get("audit_token") else i
+        profil, quelle = self.zuordnen(ii)
+        agent = profil["name"] if profil else "Benutzer"
+        recht = ev.get("right")
+        art = ev.get("update_type")
+        if profil:
+            stufe = "WARNUNG"
+        elif "Accessibility" in dienst or "ScreenCapture" in dienst or "SystemPolicyAllFiles" in dienst:
+            stufe = "HINWEIS"
+        else:
+            stufe = "INFO"
+        self._roh(basis, ii, agent, dienst=dienst, ident=ident, recht=recht, art=art)
+        kurz = dienst.replace("kTCCService", "")
+        if kurz == "Accessibility":
+            kurz = "Bedienungshilfen"
+        self.les.system(ts, stufe, "Datenschutz-Recht %s geändert (Recht %s, Art %s)" % (kurz, recht, art),
+                        ident, "#%s" % seq, agent=agent, quelle=quelle or "TCC")
+
+
+def lebt(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except Exception:
+        return True
+
+
+# --------------------------------------------------------------------------
+# Live-Betrieb
+# --------------------------------------------------------------------------
+
+STOPP = threading.Event()
+
+
+def konsolen_home():
+    try:
+        uid = os.stat("/dev/console").st_uid
+        if uid != 0:
+            return pwd.getpwuid(uid).pw_dir
+    except Exception:
+        pass
+    # Fallback: erster Benutzer mit uid >= 501
+    for p in sorted(pwd.getpwall(), key=lambda p: p.pw_uid):
+        if p.pw_uid >= 501 and p.pw_dir.startswith("/Users/"):
+            return p.pw_dir
+    return "/var/root"
+
+
+def verfuegbare_ereignisse():
+    try:
+        aus = subprocess.run([ESLOGGER, "--list-events"], capture_output=True, text=True, timeout=20).stdout
+        vorhanden = set(aus.split())
+        return [e for e in ES_EREIGNISSE if e in vorhanden]
+    except Exception:
+        return [e for e in ES_EREIGNISSE if e not in ("tcc_modify",)]
+
+
+def baum_saeen(d, nachschlagen):
+    """Prozessbaum mit bereits laufenden Prozessen füllen (ps), CLI-Agenten erkennen."""
+    try:
+        aus = subprocess.run(["/bin/ps", "-axww", "-o", "pid=,ppid=,args="],
+                             capture_output=True, text=True, timeout=30).stdout
+    except Exception:
+        return 0
+    for z in aus.splitlines():
+        teile = z.strip().split(None, 2)
+        if len(teile) < 2:
+            continue
+        try:
+            pid, ppid = int(teile[0]), int(teile[1])
+        except ValueError:
+            continue
+        args = d.k.entfernen(teile[2] if len(teile) > 2 else "")[:1000]
+        exe = nachschlagen(pid) or (args.split(" ")[0] if args else "")
+        d.baum.k[pid] = {"ppid": ppid, "exe": exe, "sid": None, "tid": None, "agent": None, "args": args, "t": 0}
+    for pid, n in d.baum.k.items():
+        for p in d.k.cli:
+            if any(pr.search(n["exe"]) and (ar is None or ar.search(n["args"])) for pr, ar in p["_exec"]):
+                n["agent"] = p["name"]
+    for pid in list(d.baum.k.keys()):
+        a = d.baum.agent_von(pid)
+        if a:
+            d.baum.k[pid]["agent"] = a
+    return len(d.baum.k)
+
+
+def leser(rohr, q, art):
+    try:
+        for zeile in iter(rohr.readline, b""):
+            q.put((art, zeile))
+    finally:
+        q.put(("ende", art))
+
+
+def cu_leser(agent, name, praedikat, q):
+    while not STOPP.is_set():
+        try:
+            p = subprocess.Popen([LOGSTREAM, "stream", "--style", "ndjson", "--predicate", praedikat],
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            q.put(("eigen", p.pid))
+            for zeile in iter(p.stdout.readline, b""):
+                if zeile.startswith(b"{"):
+                    q.put(("cu", (agent, name)))
+                if STOPP.is_set():
+                    break
+            p.kill()
+        except Exception:
+            pass
+        STOPP.wait(10)
+
+
+def main_live(a):
+    if os.geteuid() != 0:
+        sys.exit("KIAudit muss als root laufen (LaunchDaemon).")
+    os.umask(0o027)
+    home = a.home or konsolen_home()
+    konf = Konfig(a.konfig, home)
+    nachschlagen = _proc_pidpath_fabrik()
+    d = Daemon(konf, a.logs, a.zustand, True, nachschlagen)
+    d.eigene_pids.update({os.getpid(), os.getppid()})
+    anzahl = baum_saeen(d, nachschlagen)
+    ereignisse = verfuegbare_ereignisse()
+    q = queue.Queue(maxsize=200000)
+
+    def es_starten():
+        p = subprocess.Popen([ESLOGGER] + ereignisse, stdout=subprocess.PIPE, bufsize=1 << 20)
+        d.eigene_pids.add(p.pid)
+        threading.Thread(target=leser, args=(p.stdout, q, "es"), daemon=True).start()
+        return p
+
+    def beenden(signum, _frame):
+        STOPP.set()
+    signal.signal(signal.SIGTERM, beenden)
+    signal.signal(signal.SIGINT, beenden)
+    signal.signal(signal.SIGHUP, beenden)
+
+    jetzt = time.time()
+    d.start(jetzt, ereignisse, "Home %s, %d Prozesse im Baum" % (home, anzahl))
+    fehlend = sorted(set(ES_EREIGNISSE) - set(ereignisse))
+    if fehlend:
+        d.meldung(jetzt, "HINWEIS", "eslogger kennt diese Ereignisse nicht: " + ", ".join(fehlend))
+    es = es_starten()
+    for agent, name, praed in konf.cu_log_signale:
+        threading.Thread(target=cu_leser, args=(agent, name, praed, q), daemon=True).start()
+
+    neustarts = 0
+    grund = "SIGTERM"
+    while not STOPP.is_set():
+        try:
+            art, inhalt = q.get(timeout=1)
+        except queue.Empty:
+            art, inhalt = None, None
+        jetzt = time.time()
+        try:
+            if art == "es":
+                d.verarbeite(inhalt, jetzt)
+            elif art == "cu":
+                d.cu_aktivieren(jetzt, inhalt[0], inhalt[1])
+            elif art == "eigen":
+                d.eigene_pids.add(inhalt)
+            elif art == "ende" and inhalt == "es":
+                code = es.wait()
+                neustarts += 1
+                d.meldung(jetzt, "WARNUNG", "eslogger beendet (Code %s), Neustart %d" % (code, neustarts))
+                if neustarts > 20:
+                    grund = "eslogger startet nicht"
+                    break
+                time.sleep(min(30, 2 * neustarts))
+                es = es_starten()
+            d.takt(jetzt)
+        except Exception as e:
+            d.les.system(jetzt, "WARNUNG", "Interner Fehler: %r" % (e,))
+    STOPP.set()
+    try:
+        es.terminate()
+    except Exception:
+        pass
+    d.stopp(time.time(), grund)
+
+
+# --------------------------------------------------------------------------
+# Nachspielen einer eslogger-Aufnahme (Test ohne root)
+# --------------------------------------------------------------------------
+
+def main_nachspielen(a):
+    if not a.home:
+        sys.exit("--home angeben, z.B. /Users/benutzer")
+    konf = Konfig(a.konfig, a.home)
+    # Vorlauf: pid -> Programmpfad aus der ganzen Aufnahme (ersetzt ps/libproc)
+    vorlauf = {}
+    with open(a.eingabe, "rb") as f:
+        for zeile in f:
+            try:
+                d0 = json.loads(zeile)
+            except ValueError:
+                continue
+            i = proc_infos(d0.get("process") or {})
+            if i["pid"] and i["pid"] not in vorlauf:
+                vorlauf[i["pid"]] = i["x"]
+    d = Daemon(konf, a.ausgabe, os.path.join(a.ausgabe, "zustand.json"), False, lambda pid: vorlauf.get(pid))
+    erste = None
+    with open(a.eingabe, "rb") as f:
+        for zeile in f:
+            if erste is None:
+                erste = es_zeit(json.loads(zeile).get("time", ""))
+                d.start(erste, ES_EREIGNISSE, "Nachspielen von %s" % os.path.basename(a.eingabe))
+            d.verarbeite(zeile)
+            d.takt(d.jetzt)
+    d.stopp(d.jetzt + 61, "Ende der Aufnahme")
+    print(json.dumps(dict(d.statistik), ensure_ascii=False))
+
+
+def main():
+    ap = argparse.ArgumentParser(description="KIAudit Daemon " + VERSION)
+    ap.add_argument("--konfig", default=STD_KONFIG)
+    ap.add_argument("--logs", default=STD_LOGS)
+    ap.add_argument("--zustand", default=STD_ZUSTAND)
+    ap.add_argument("--home", default=None, help="Home des Benutzers (Standard: angemeldeter Benutzer)")
+    ap.add_argument("--eingabe", help="eslogger-Aufnahme nachspielen statt live")
+    ap.add_argument("--ausgabe", help="Ausgabeordner beim Nachspielen")
+    a = ap.parse_args()
+    if a.eingabe:
+        if not a.ausgabe:
+            sys.exit("--ausgabe angeben")
+        main_nachspielen(a)
+    else:
+        main_live(a)
+
+
+if __name__ == "__main__":
+    main()

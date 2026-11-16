@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  KIAudit LaunchDaemon
+  Ort: /Library/LaunchDaemons/ch.kiaudit.daemon.plist (root:wheel 0644)
+  Läuft als root, startet beim Systemstart und wird bei Absturz neu gestartet.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>ch.kiaudit.daemon</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Library/Application Support/KIAudit/bin/kiaudit-starter</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+    <!-- 0027: neue Dateien root:admin, für andere nicht lesbar -->
+    <key>Umask</key>
+    <integer>23</integer>
+
+    <key>ProcessType</key>
+    <string>Standard</string>
+
+    <key>StandardOutPath</key>
+    <string>/Library/Logs/KIAudit/system/daemon-ausgabe.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Library/Logs/KIAudit/system/daemon-ausgabe.log</string>
+</dict>
+</plist>
