@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  KIAudit Mitteilungen (LaunchAgent)
+  Ort: /Library/LaunchAgents/ch.kiaudit.mitteilung.plist (root:wheel 0644)
+  Liegt bewusst nicht in ~/Library/LaunchAgents: dort könnte ihn jeder Prozess
+  mit deinen Rechten (auch ein Agent) entfernen oder ändern.
+  Läuft als angemeldeter Benutzer, nur in der grafischen Sitzung (Aqua).
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>ch.kiaudit.mitteilung</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>-I</string>
+        <string>-B</string>
+        <string>/Library/Application Support/KIAudit/bin/kiaudit_mitteilung.py</string>
+    </array>
+
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>StandardOutPath</key>
+    <string>/dev/null</string>
+    <key>StandardErrorPath</key>
+    <string>/dev/null</string>
+</dict>
+</plist>

@@ -1,0 +1,254 @@
+#!/bin/bash
+# KIAudit installieren oder aktualisieren (Phase 3)
+#
+#   cd ~/Downloads/'~:Claude-Test'/kiaudit-2b
+#   sudo bash installieren.sh                 # Installation, Schritt für Schritt
+#   sudo bash installieren.sh --nur-pruefen   # nur Voraussetzungen prüfen, nichts ändern
+#
+# Jeder Schritt wird erklärt und erst nach Enter ausgeführt. Abbruch jederzeit mit Ctrl-C;
+# das Skript kann danach einfach neu gestartet werden (alle Schritte sind wiederholbar).
+
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+umask 022
+
+QUELLE="$(cd "$(dirname "$0")" && pwd -P)"
+ZIEL="/Library/Application Support/KIAudit"
+BIN="$ZIEL/bin"
+LOGS="/Library/Logs/KIAudit"
+D_LABEL="ch.kiaudit.daemon"
+A_LABEL="ch.kiaudit.mitteilung"
+D_PLIST="/Library/LaunchDaemons/$D_LABEL.plist"
+A_PLIST="/Library/LaunchAgents/$A_LABEL.plist"
+HOOK_ZEILE='[[ -r "/Library/Application Support/KIAudit/kiaudit.zsh" ]] && source "/Library/Application Support/KIAudit/kiaudit.zsh"  # KIAudit-Hook'
+DATEIEN=(kiaudit_daemon.py kiaudit_zusatz.py kiaudit_pruefen.py kiaudit_mitteilung.py kiaudit-starter.c
+         kiaudit.zsh agenten.conf ch.kiaudit.daemon.plist ch.kiaudit.mitteilung.plist)
+NR=0
+
+fett()    { printf '\n\033[1m%s\033[0m\n' "$*"; }
+ok()      { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+achtung() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+stopp()   { printf '  \033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+weiter()  { read -r -p "  Weiter mit Enter (Abbruch: Ctrl-C) " _ </dev/tty; }
+schritt() {
+  NR=$((NR + 1)); fett "Schritt $NR: $1"; shift
+  for z in "$@"; do echo "  $z"; done
+  weiter
+}
+frage_ja() { local a; read -r -p "  $1 [j/n] " a </dev/tty; [[ $a == [jJyY]* ]]; }
+als_benutzer() { sudo -u "$BENUTZER" "$@"; }
+gui_benutzer() { launchctl asuser "$UID_B" sudo -u "$BENUTZER" "$@"; }
+
+# ---------------------------------------------------------------------------
+fett "KIAudit installieren"
+[[ $EUID -eq 0 ]] || stopp "Bitte mit sudo starten: sudo bash installieren.sh"
+BENUTZER="${SUDO_USER:-}"
+[[ -n $BENUTZER && $BENUTZER != root ]] || stopp "SUDO_USER fehlt. Bitte aus deinem eigenen Terminal mit sudo starten."
+UID_B=$(id -u "$BENUTZER")
+HOME_B=$(dscl . -read "/Users/$BENUTZER" NFSHomeDirectory | awk '{print $2}')
+echo "  Quelle:   $QUELLE"
+echo "  Benutzer: $BENUTZER (uid $UID_B), Home $HOME_B"
+
+# ---------------------------------------------------------------------------
+schritt "Voraussetzungen prüfen (ändert nichts)" \
+  "Geprüft werden: macOS-Version, eslogger, /usr/bin/python3 (Xcode-Lizenz), Compiler," \
+  "codesign, terminal-notifier, Vollständigkeit und Syntax der Dateien."
+
+echo "  macOS $(sw_vers -productVersion) ($(uname -m))"
+[[ -x /usr/bin/eslogger ]] && ok "eslogger vorhanden" || stopp "/usr/bin/eslogger fehlt (ab macOS 13)"
+if PYV=$(/usr/bin/python3 -I -B -c 'import sys; print(sys.version.split()[0])' 2>&1); then
+  ok "/usr/bin/python3 $PYV läuft als root"
+else
+  echo "$PYV" | sed 's/^/    /'
+  stopp "/usr/bin/python3 startet nicht als root. Meist fehlt die Xcode-Lizenz: sudo xcodebuild -license accept"
+fi
+/usr/bin/python3 -I -B -c 'import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)' \
+  || stopp "Python ab 3.7 nötig"
+CLANG=$(xcrun --find clang 2>/dev/null || true)
+[[ -x $CLANG ]] && ok "Compiler: $CLANG" || stopp "clang fehlt (Xcode Command Line Tools)"
+command -v codesign >/dev/null && ok "codesign vorhanden" || stopp "codesign fehlt"
+TN=""
+for p in /opt/homebrew/bin/terminal-notifier /usr/local/bin/terminal-notifier; do
+  [[ -x $p ]] && TN=$p && break
+done
+[[ -n $TN ]] && ok "terminal-notifier: $TN" || achtung "terminal-notifier fehlt: Mitteilungen kommen dann ohne Klick-Aktion (osascript)"
+for f in "${DATEIEN[@]}"; do
+  [[ -f "$QUELLE/$f" ]] || stopp "Datei fehlt: $f"
+done
+ok "alle ${#DATEIEN[@]} Dateien vorhanden"
+/usr/bin/python3 -I -B -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$QUELLE/agenten.conf" \
+  && ok "agenten.conf ist gültiges JSON" || stopp "agenten.conf ist kein gültiges JSON"
+for f in kiaudit_daemon.py kiaudit_zusatz.py kiaudit_pruefen.py kiaudit_mitteilung.py; do
+  /usr/bin/python3 -I -B -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$QUELLE/$f" \
+    || stopp "Syntaxfehler in $f"
+done
+ok "Python-Dateien fehlerfrei lesbar"
+for f in ch.kiaudit.daemon.plist ch.kiaudit.mitteilung.plist; do
+  plutil -lint -s "$QUELLE/$f" || stopp "$f ist kein gültiges plist"
+done
+ok "plists gültig"
+if [[ -e $ZIEL && $(stat -f %u "$ZIEL") != 0 ]]; then
+  stopp "$ZIEL gehört nicht root. Bitte prüfen (wer hat den Ordner angelegt?), nichts geändert."
+fi
+INSTALLIERT=0
+[[ -f $BIN/kiaudit_daemon.py ]] && INSTALLIERT=1 && achtung "KIAudit ist schon installiert: das wird eine Aktualisierung"
+[[ ${1:-} == "--nur-pruefen" ]] && { fett "Prüfung abgeschlossen, nichts verändert."; exit 0; }
+
+# ---------------------------------------------------------------------------
+schritt "Laufende KIAudit-Teile anhalten (nur bei Aktualisierung)" \
+  "Der Daemon wird mit launchctl bootout beendet. Er schreibt dabei «Daemon beendet» ins Protokoll." \
+  "Ohne das würde der Daemon das Überschreiben seiner eigenen Dateien als WARNUNG melden."
+if launchctl print "system/$D_LABEL" >/dev/null 2>&1; then
+  launchctl bootout "system/$D_LABEL" && ok "Daemon angehalten" || achtung "bootout meldete einen Fehler"
+  sleep 2
+else
+  ok "Daemon lief nicht"
+fi
+if launchctl print "gui/$UID_B/$A_LABEL" >/dev/null 2>&1; then
+  launchctl bootout "gui/$UID_B/$A_LABEL" && ok "Mitteilungsdienst angehalten" || true
+fi
+
+# ---------------------------------------------------------------------------
+schritt "Ordner anlegen" \
+  "$ZIEL  root:wheel 0755  (Programme, Konfiguration, Zustand)" \
+  "$LOGS  root:admin 0750  (Protokolle: du liest mit, schreiben kann nur root)"
+install -d -o root -g wheel -m 0755 "$ZIEL" "$BIN"
+install -d -o root -g admin -m 0750 "$LOGS" "$LOGS/system"
+ok "angelegt"
+
+# ---------------------------------------------------------------------------
+SHA_NEU=$(shasum -a 256 "$QUELLE/kiaudit-starter.c" | awk '{print $1}')
+SHA_ALT=$(cat "$BIN/kiaudit-starter.c.sha256" 2>/dev/null || true)
+STARTER_NEU=0
+if [[ -x $BIN/kiaudit-starter && $SHA_NEU == "$SHA_ALT" ]]; then
+  schritt "Starter: unverändert, wird nicht neu gebaut" \
+    "kiaudit-starter.c ist gleich wie bei der letzten Installation. Der Festplattenvollzugriff bleibt gültig."
+else
+  schritt "Starter kompilieren und signieren" \
+    "kiaudit-starter ist das kleine C-Programm, das launchd startet. Nur es erhält Festplattenvollzugriff," \
+    "nicht python3. Es wird kompiliert und ad-hoc signiert (Kennung ch.kiaudit.starter)." \
+    "Achtung: Ein neu gebauter Starter braucht den Festplattenvollzugriff neu (Schritt weiter unten)."
+  TMP=$(mktemp -d)
+  "$CLANG" -O2 -Wall -o "$TMP/kiaudit-starter" "$QUELLE/kiaudit-starter.c"
+  codesign -s - -f --identifier ch.kiaudit.starter "$TMP/kiaudit-starter"
+  install -o root -g wheel -m 0755 "$TMP/kiaudit-starter" "$BIN/kiaudit-starter"
+  echo "$SHA_NEU" > "$BIN/kiaudit-starter.c.sha256"
+  chown root:wheel "$BIN/kiaudit-starter.c.sha256"; chmod 0644 "$BIN/kiaudit-starter.c.sha256"
+  rm -rf "$TMP"
+  codesign -dv "$BIN/kiaudit-starter" 2>&1 | grep -E "Identifier|CDHash" | sed 's/^/    /'
+  ok "Starter installiert"
+  STARTER_NEU=1
+fi
+
+# ---------------------------------------------------------------------------
+schritt "Programme, Konfiguration und launchd-Dateien kopieren" \
+  "Python-Dateien nach $BIN (root:wheel 0644), kiaudit.zsh und agenten.conf nach $ZIEL," \
+  "$D_PLIST und $A_PLIST. Eine geänderte agenten.conf wird vorher gesichert."
+for f in kiaudit_daemon.py kiaudit_zusatz.py kiaudit_pruefen.py kiaudit_mitteilung.py; do
+  install -o root -g wheel -m 0644 "$QUELLE/$f" "$BIN/$f"
+done
+install -o root -g wheel -m 0644 "$QUELLE/kiaudit.zsh" "$ZIEL/kiaudit.zsh"
+if [[ -f $ZIEL/agenten.conf ]] && ! cmp -s "$QUELLE/agenten.conf" "$ZIEL/agenten.conf"; then
+  ALT="$ZIEL/agenten.conf.alt-$(date +%Y%m%d-%H%M%S)"
+  cp -p "$ZIEL/agenten.conf" "$ALT"
+  achtung "bisherige agenten.conf gesichert: $ALT"
+fi
+install -o root -g wheel -m 0644 "$QUELLE/agenten.conf" "$ZIEL/agenten.conf"
+install -o root -g wheel -m 0644 "$QUELLE/ch.kiaudit.daemon.plist" "$D_PLIST"
+install -o root -g wheel -m 0644 "$QUELLE/ch.kiaudit.mitteilung.plist" "$A_PLIST"
+ok "kopiert"
+ls -l "$BIN" "$ZIEL" | sed 's/^/    /'
+
+# ---------------------------------------------------------------------------
+ZSHRC="$HOME_B/.zshrc"
+if [[ -f $ZSHRC ]] && grep -qF 'KIAudit/kiaudit.zsh' "$ZSHRC"; then
+  schritt "zsh-Hook: ist schon in ~/.zshrc eingetragen" "Nichts zu tun."
+else
+  schritt "zsh-Hook in ~/.zshrc eintragen" \
+    "Am Ende von ~/.zshrc kommt diese Zeile dazu (vorher wird eine Sicherung angelegt):" \
+    "  $HOOK_ZEILE" \
+    "Der Hook selbst liegt root-eigen in $ZIEL und kann von Agenten nicht verändert werden." \
+    "Da ~/.zshrc ein heikler Pfad ist, protokolliert KIAudit diese Änderung später als Benutzer-Aktion."
+  if frage_ja "Zeile eintragen?"; then
+    if [[ -f $ZSHRC ]]; then
+      als_benutzer cp -p "$ZSHRC" "$ZSHRC.vor-kiaudit-$(date +%Y%m%d-%H%M%S)"
+    fi
+    printf '\n%s\n' "$HOOK_ZEILE" | als_benutzer tee -a "$ZSHRC" >/dev/null
+    ok "eingetragen (wirkt in neuen Terminal-Fenstern)"
+  else
+    achtung "übersprungen: eingegebene Befehle werden nicht abgeglichen, ES-Programmstarts schon"
+  fi
+fi
+als_benutzer mkdir -p -m 0700 "$HOME_B/Library/Logs/KIAudit-zsh"
+
+# ---------------------------------------------------------------------------
+FDA=$(sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+  "select auth_value from access where service='kTCCServiceSystemPolicyAllFiles' and client='$BIN/kiaudit-starter';" \
+  2>/dev/null || true)
+if [[ $FDA == "2" && $STARTER_NEU == 0 ]]; then
+  schritt "Festplattenvollzugriff: schon erteilt" "kiaudit-starter hat Festplattenvollzugriff."
+else
+  schritt "Festplattenvollzugriff für kiaudit-starter erteilen (von Hand)" \
+    "eslogger verlangt Festplattenvollzugriff. Nach Enter öffnen sich die Systemeinstellungen" \
+    "(Datenschutz & Sicherheit → Festplattenvollzugriff) und ein Finder-Fenster mit kiaudit-starter." \
+    "1. kiaudit-starter aus dem Finder-Fenster in die Liste ziehen" \
+    "   (oder «+», dann Cmd+Shift+G und $BIN eingeben)." \
+    "2. Schalter neben kiaudit-starter einschalten." \
+    "3. Steht dort noch ein alter Eintrag kiaudit-starter, diesen mit «−» entfernen." \
+    "Nur kiaudit-starter, nicht python3 und nicht Terminal."
+  gui_benutzer open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" || true
+  gui_benutzer open -R "$BIN/kiaudit-starter" || true
+  echo "  Wenn der Schalter eingeschaltet ist:"
+  weiter
+fi
+
+# ---------------------------------------------------------------------------
+schritt "Daemon starten und prüfen" \
+  "launchctl bootstrap startet ch.kiaudit.daemon (läuft ab jetzt bei jedem Systemstart)." \
+  "Danach 20 s warten und prüfen: läuft der Daemon, läuft eslogger, steht «Daemon gestartet» im Protokoll."
+launchctl bootstrap system "$D_PLIST"
+for i in $(seq 20); do sleep 1; printf '.'; done; echo
+HEUTE=$(date +%Y-%m-%d)
+FEHLER=0
+if launchctl print "system/$D_LABEL" 2>/dev/null | grep -q "state = running"; then ok "Daemon läuft"; else achtung "Daemon läuft nicht"; FEHLER=1; fi
+if pgrep -x eslogger >/dev/null; then ok "eslogger läuft"; else achtung "eslogger läuft nicht"; FEHLER=1; fi
+if grep -q "Daemon gestartet" "$LOGS/system/$HEUTE.log" 2>/dev/null; then ok "«Daemon gestartet» im Protokoll"; else achtung "keine Startzeile im Protokoll"; FEHLER=1; fi
+if grep -q "eslogger beendet" "$LOGS/system/$HEUTE.log" 2>/dev/null; then
+  achtung "eslogger wurde beendet: meist fehlt der Festplattenvollzugriff für kiaudit-starter"; FEHLER=1
+fi
+echo "  Letzte Zeilen system/$HEUTE.log:"
+tail -n 8 "$LOGS/system/$HEUTE.log" 2>/dev/null | sed 's/^/    /' || true
+if [[ -s $LOGS/system/daemon-ausgabe.log ]]; then
+  echo "  daemon-ausgabe.log:"; tail -n 8 "$LOGS/system/daemon-ausgabe.log" | sed 's/^/    /'
+fi
+if [[ $FEHLER == 1 ]]; then
+  achtung "Nicht alles grün. Daemon wieder anhalten mit: sudo launchctl bootout system/$D_LABEL"
+  frage_ja "Trotzdem weiterfahren?" || exit 1
+fi
+
+# ---------------------------------------------------------------------------
+schritt "Mitteilungsdienst starten" \
+  "ch.kiaudit.mitteilung läuft als $BENUTZER und meldet WARNUNGEN, den Tagesbericht und einen" \
+  "stehengebliebenen Daemon. Danach kommt eine Test-Mitteilung."
+launchctl bootstrap "gui/$UID_B" "$A_PLIST" && ok "gestartet" || achtung "bootstrap meldete einen Fehler (läuft er schon?)"
+if [[ -n $TN ]]; then
+  launchctl asuser "$UID_B" sudo -u "$BENUTZER" "$TN" -title KIAudit -subtitle "Installation" \
+    -message "Mitteilungen funktionieren." -group kiaudit-test >/dev/null 2>&1 || true
+  echo "  Ist die Test-Mitteilung erschienen? (Sonst: Systemeinstellungen → Mitteilungen → terminal-notifier)"
+fi
+
+# ---------------------------------------------------------------------------
+schritt "Abschluss: Hash-Kette prüfen" "kiaudit_pruefen.py liest das Rohprotokoll und prüft die Kette."
+/usr/bin/python3 -I -B "$BIN/kiaudit_pruefen.py" || true
+
+fett "Fertig."
+cat <<T
+  Protokolle:      $LOGS  (im Finder: Cmd+Shift+G, /Library/Logs/KIAudit)
+  Warnungen:       $LOGS/WARNUNGEN.log
+  Inventar:        $LOGS/hintergrund/AKTUELL.md  (erste Aufnahme ca. 30 s nach dem Start)
+  Tagesbericht:    $LOGS/tagesbericht/  (20:00, nur an Tagen mit Agenten-Aktivität)
+  Daemon neu laden nach Änderung an agenten.conf:
+                   sudo launchctl kickstart -k system/$D_LABEL
+  Entfernen:       sudo bash deinstallieren.sh
+  Neues Terminal-Fenster öffnen, damit der zsh-Hook aktiv wird.
+T

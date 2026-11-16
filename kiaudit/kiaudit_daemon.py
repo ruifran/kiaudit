@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
 """
-KIAudit Daemon (Phase 2a, Kern)
+KIAudit Daemon (Phase 2a Kern, 2b Ergänzungen in kiaudit_zusatz.py)
 
 Liest den Endpoint-Security-Strom von /usr/bin/eslogger, filtert sofort im
 Speicher, ordnet jedes Ereignis einem KI-Agenten oder dem Benutzer zu und
@@ -12,13 +12,16 @@ schreibt:
   hintergrund/verlauf.log       Registrierung von Hintergrundobjekten
   system/JJJJ-MM-TT.log         Daemon, Lücken, heikle Pfade, Computer Use
   WARNUNGEN.log                 alle WARNUNG-Zeilen, fortlaufend
+  hintergrund/AKTUELL.md        Inventar alle 15 Min. (2b)
+  tagesbericht/JJJJ-MM-TT.md    Tagesbericht um 20:00 (2b)
 
 Python 3.9 (macOS /usr/bin/python3), nur Standardbibliothek.
 
 Betriebsarten:
   live:        sudo /usr/bin/python3 -I kiaudit_daemon.py
   nachspielen: python3 kiaudit_daemon.py --eingabe aufnahme.jsonl \
-                 --ausgabe /tmp/kiaudit-test --home /Users/<name> --konfig agenten.conf
+                 --ausgabe /tmp/kiaudit-test --home /Users/<name> --konfig agenten.conf \
+                 [--zsh befehle.tsv] [--inventar inventar-test.json]
 """
 
 import argparse
@@ -38,7 +41,11 @@ import sys
 import threading
 import time
 
-VERSION = "2a-1"
+# kiaudit_zusatz.py liegt im selben root-eigenen Ordner (python3 -I nimmt ihn nicht in sys.path auf)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kiaudit_zusatz as Z  # noqa: E402
+
+VERSION = "2b-1"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -158,6 +165,7 @@ class Konfig(object):
         with open(pfad, encoding="utf-8") as f:
             roh = json.load(f)
         self.home = home.rstrip("/")
+        self.daten = roh
         x = self.erweitern
 
         self.agenten = []
@@ -287,9 +295,12 @@ class Prozessbaum(object):
         self.nachschlagen = nachschlagen
 
     def _neu(self, pid, ppid, exe, sid, tid, jetzt):
-        n = {"ppid": ppid, "exe": exe or "", "sid": sid, "tid": tid,
-             "agent": None, "args": "", "t": jetzt}
         par = self.k.get(ppid)
+        # sp/sx: Elternprozess beim Start (bleibt, wenn der Prozess später an launchd fällt)
+        # sa: Agent des Elternprozesses beim Start (setzt der Daemon), rp: responsible pid
+        n = {"ppid": ppid, "exe": exe or "", "sid": sid, "tid": tid,
+             "agent": None, "args": "", "t": jetzt, "sp": ppid,
+             "sx": par["exe"] if par is not None else "", "sa": None, "rp": None}
         if par is not None and par["agent"]:
             n["agent"] = par["agent"]
         self.k[pid] = n
@@ -306,6 +317,8 @@ class Prozessbaum(object):
             n["exe"], n["sid"], n["tid"] = i["x"], i["sid"], i["tid"]
         if i["pp"] is not None:
             n["ppid"] = i["pp"]
+        if i.get("rp"):
+            n["rp"] = i["rp"]
         n["t"] = jetzt
         return n
 
@@ -336,7 +349,7 @@ class Prozessbaum(object):
         if e:
             if n is None:
                 self.k[pid] = {"ppid": None, "exe": e, "sid": None, "tid": None,
-                               "agent": None, "args": "", "t": 0}
+                               "agent": None, "args": "", "t": 0, "sp": None, "sx": "", "sa": None, "rp": None}
             else:
                 n["exe"] = e
         return e or ""
@@ -794,6 +807,11 @@ class Daemon(object):
         self.statistik = collections.Counter()
         self.letzter_puls = None
         self.letzte_pruefung = None
+        # 2b
+        self.zsh = Z.ZshAbgleich(self)
+        self.inventar = None               # wird in main_live / main_nachspielen gesetzt
+        self.zusatz_pfad = os.path.join(os.path.dirname(zustand), "zusatz.json")
+        self.zusatz = lade_json(self.zusatz_pfad)
         s = konf.schwellen
         self.w_aend = int(s.get("warnung_aenderungen_pro_agent_und_minute", 500))
         self.w_loesch = int(s.get("warnung_loeschungen_pro_agent_und_minute", 50))
@@ -813,6 +831,7 @@ class Daemon(object):
             self.roh.schreibe({"e": "meldung", "stufe": stufe, "text": text}, ts)
 
     def stopp(self, ts, grund):
+        self.zsh.takt(ts, ende=True)
         self.les.takt(ts, erzwingen=True)
         self.eigen_ausgeben(ts)
         self.roh.schreibe({"e": "stopp", "grund": grund, "statistik": dict(self.statistik)}, ts)
@@ -848,6 +867,67 @@ class Daemon(object):
         if ts - self.letzte_pruefung >= 600:
             self.letzte_pruefung = ts
             self.pruefen(ts)
+        # 2b
+        self.zsh.takt(ts)
+        heute = datum_lokal(ts)
+        if self.zusatz.get("aufbewahrung") != heute:
+            self.zusatz["aufbewahrung"] = heute
+            self.zusatz_sichern()
+            try:
+                Z.aufbewahrung(self, ts)
+            except Exception as e:
+                self.meldung(ts, "WARNUNG", "Aufbewahrung fehlgeschlagen: %r" % (e,))
+        self.bericht_pruefen(ts)
+
+    def zusatz_sichern(self):
+        schreibe_json_atomar(self.zusatz_pfad, self.zusatz, self.live)
+
+    def bericht_pruefen(self, ts):
+        """Tagesbericht einmal pro Tag ab der eingestellten Uhrzeit (auch nachgeholt, wenn der Mac schlief)."""
+        c = self.k.daten.get("tagesbericht", {})
+        if not c.get("aktiv", True):
+            return
+        heute = datum_lokal(ts)
+        if self.zusatz.get("bericht") == heute:
+            return
+        hh, mm = [int(x) for x in str(c.get("uhrzeit", "20:00")).split(":")]
+        lt = time.localtime(ts)
+        if (lt.tm_hour, lt.tm_min) < (hh, mm):
+            return
+        bis = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hh, mm, 0, 0, 0, -1))
+        von = self.zusatz.get("bericht_bis") or bis - 86400
+        von = max(von, bis - 7 * 86400)
+        self.les.ausgeben()
+        self.zusatz["bericht"] = heute
+        self.zusatz["bericht_bis"] = bis
+        self.zusatz_sichern()
+        try:
+            text, aktiv, kurz = Z.tagesbericht(self.logs, von, bis)
+        except Exception as e:
+            self.meldung(ts, "WARNUNG", "Tagesbericht fehlgeschlagen: %r" % (e,))
+            return
+        if not aktiv and not c.get("auch_ohne_aktivitaet", False):
+            self.les.system(ts, "INFO", "Kein Tagesbericht", "keine Agenten-Aktivität seit %s" % zeit_lokal(von))
+            return
+        ordner = os.path.join(self.logs, "tagesbericht")
+        mache_ordner(ordner, self.live)
+        pfad = os.path.join(ordner, heute + ".md")
+        Z.schreibe_text_atomar(pfad, text, self.live)
+        self.roh.schreibe({"e": "tagesbericht", "datei": heute + ".md", "aktiv": aktiv,
+                           "sha": Z.sha(text.encode("utf-8"))}, ts)
+        self.les.system(ts, "INFO", "Tagesbericht erstellt", kurz, "tagesbericht/%s.md" % heute)
+
+    def vorfahren(self, pid, tiefe=8):
+        aus = []
+        n = self.baum.k.get(pid)
+        vor = n["ppid"] if n else None
+        while vor and vor > 1 and len(aus) < tiefe:
+            aus.append(vor)
+            v = self.baum.k.get(vor)
+            if v is None:
+                break
+            vor = v["ppid"]
+        return tuple(aus)
 
     def pruefen(self, ts):
         """Speicherwächter und Anstiegserkennung, alle 10 Minuten."""
@@ -1045,8 +1125,14 @@ class Daemon(object):
 
         if typ == "fork":
             kind = proc_infos(ev.get("child") or {})
-            self.baum.merke(i, ts)
-            self.baum.fork(kind, ts)
+            pn = self.baum.merke(i, ts)
+            n = self.baum.fork(kind, ts)
+            if n is not None and not n["agent"]:
+                if pn is not None and pn.get("sa"):
+                    n["sa"] = pn["sa"]
+                else:
+                    p, _ = self.zuordnen(i)
+                    n["sa"] = p["name"] if p is not None else None
             return
         if typ == "exit":
             self.baum.exit(i["pid"])
@@ -1358,8 +1444,11 @@ class Daemon(object):
         if quelle == "Terminal":
             agent = "Benutzer/%s?" % cu if cu else "Benutzer"
             self._roh(basis, tgt, agent, w="Terminal", cmd=befehl, cwd=cwd, cu=1 if cu else None)
-            self.les.terminal(ts, "INFO", agent, "Terminal" if not cu else "Terminal, Computer Use?",
-                              "gestartet", self.k.kurz(befehl), "#%s" % seq)
+            if exe.endswith("/zsh") and args and str(args[0]).startswith("-"):
+                self.zsh.login_shell(ts, tgt["pid"])
+            # Zeile schreibt der zsh-Abgleich: zum eingegebenen Befehl sortiert oder nach Wartezeit einzeln
+            self.zsh.es_exec(ts, tgt["pid"], self.vorfahren(tgt["pid"]), self.k.kurz(befehl), exe, agent,
+                             "Terminal" if not cu else "Terminal, Computer Use?", seq)
             return
         if cu and self.ist_gui_app(tgt):
             agent = "Benutzer/%s?" % cu
@@ -1480,7 +1569,8 @@ def baum_saeen(d, nachschlagen):
             continue
         args = d.k.entfernen(teile[2] if len(teile) > 2 else "")[:1000]
         exe = nachschlagen(pid) or (args.split(" ")[0] if args else "")
-        d.baum.k[pid] = {"ppid": ppid, "exe": exe, "sid": None, "tid": None, "agent": None, "args": args, "t": 0}
+        d.baum.k[pid] = {"ppid": ppid, "exe": exe, "sid": None, "tid": None, "agent": None, "args": args, "t": 0,
+                         "sp": ppid, "sx": "", "sa": None, "rp": None}
     for pid, n in d.baum.k.items():
         for p in d.k.cli:
             if any(pr.search(n["exe"]) and (ar is None or ar.search(n["args"])) for pr, ar in p["_exec"]):
@@ -1489,6 +1579,14 @@ def baum_saeen(d, nachschlagen):
         a = d.baum.agent_von(pid)
         if a:
             d.baum.k[pid]["agent"] = a
+    for pid, n in d.baum.k.items():
+        par = d.baum.k.get(n["ppid"])
+        if par is not None:
+            n["sx"] = par["exe"]
+            if n["ppid"] > 1:
+                p, _ = d.zuordnen({"pid": n["ppid"], "pp": par["ppid"], "rp": n["ppid"], "x": par["exe"],
+                                   "sid": None, "tid": None})
+                n["sa"] = p["name"] if p is not None else None
     return len(d.baum.k)
 
 
@@ -1517,6 +1615,16 @@ def cu_leser(agent, name, praedikat, q):
         STOPP.wait(10)
 
 
+def inventar_leser(inv, nachschlagen, q):
+    STOPP.wait(30)  # zuerst Prozessbaum füllen lassen
+    while not STOPP.is_set():
+        try:
+            q.put(("inventar", inv.sammeln(nachschlagen)))
+        except Exception as e:
+            q.put(("fehler", "Inventar: %r" % (e,)))
+        STOPP.wait(inv.intervall)
+
+
 def main_live(a):
     if os.geteuid() != 0:
         sys.exit("KIAudit muss als root laufen (LaunchDaemon).")
@@ -1526,6 +1634,12 @@ def main_live(a):
     nachschlagen = _proc_pidpath_fabrik()
     d = Daemon(konf, a.logs, a.zustand, True, nachschlagen)
     d.eigene_pids.update({os.getpid(), os.getppid()})
+    try:
+        uid = os.stat(home).st_uid
+    except OSError:
+        uid = None
+    d.zsh.uid = uid
+    d.inventar = Z.Inventar(d, os.path.join(os.path.dirname(a.zustand), "inventar.json"), uid)
     anzahl = baum_saeen(d, nachschlagen)
     ereignisse = verfuegbare_ereignisse()
     q = queue.Queue(maxsize=200000)
@@ -1550,6 +1664,9 @@ def main_live(a):
     es = es_starten()
     for agent, name, praed in konf.cu_log_signale:
         threading.Thread(target=cu_leser, args=(agent, name, praed, q), daemon=True).start()
+    if konf.daten.get("inventar", {}).get("aktiv", True):
+        threading.Thread(target=inventar_leser, args=(d.inventar, nachschlagen, q), daemon=True).start()
+    letzte_zsh = 0.0
 
     neustarts = 0
     grund = "SIGTERM"
@@ -1566,6 +1683,10 @@ def main_live(a):
                 d.cu_aktivieren(jetzt, inhalt[0], inhalt[1])
             elif art == "eigen":
                 d.eigene_pids.add(inhalt)
+            elif art == "inventar":
+                d.inventar.auswerten(jetzt, inhalt)
+            elif art == "fehler":
+                d.meldung(jetzt, "WARNUNG", inhalt)
             elif art == "ende" and inhalt == "es":
                 code = es.wait()
                 neustarts += 1
@@ -1575,6 +1696,9 @@ def main_live(a):
                     break
                 time.sleep(min(30, 2 * neustarts))
                 es = es_starten()
+            if jetzt - letzte_zsh >= 2:
+                letzte_zsh = jetzt
+                d.zsh.datei_lesen(jetzt)
             d.takt(jetzt)
         except Exception as e:
             d.les.system(jetzt, "WARNUNG", "Interner Fehler: %r" % (e,))
@@ -1606,6 +1730,31 @@ def main_nachspielen(a):
             if i["pid"] and i["pid"] not in vorlauf:
                 vorlauf[i["pid"]] = i["x"]
     d = Daemon(konf, a.ausgabe, os.path.join(a.ausgabe, "zustand.json"), False, lambda pid: vorlauf.get(pid))
+    d.inventar = Z.Inventar(d, os.path.join(a.ausgabe, "inventar.json"), None)
+    zsh = []
+    if a.zsh:
+        with open(a.zsh, encoding="utf-8") as f:
+            for z in f:
+                t = z.split("\t")
+                if len(t) > 2:
+                    zsh.append((float(t[1].replace(",", ".")), z))
+        zsh.sort(key=lambda x: x[0])
+    inv = []
+    if a.inventar:
+        with open(a.inventar, encoding="utf-8") as f:
+            for r in json.load(f):
+                r["exe"] = {int(k): v for k, v in (r.get("exe") or {}).items()}
+                r["dateien"] = d.inventar.dateien_lesen()
+                inv.append((es_zeit(r["t"]), r))
+
+    def einspeisen(bis):
+        while zsh and zsh[0][0] <= bis:
+            d.zsh.zeile(zsh.pop(0)[1])
+        while inv and inv[0][0] <= bis:
+            t, r = inv.pop(0)
+            r["dateien"] = d.inventar.dateien_lesen()
+            d.inventar.auswerten(t, r)
+
     erste = None
     with open(a.eingabe, "rb") as f:
         for zeile in f:
@@ -1613,12 +1762,17 @@ def main_nachspielen(a):
                 erste = es_zeit(json.loads(zeile).get("time", ""))
                 d.start(erste, ES_EREIGNISSE, "Nachspielen von %s" % os.path.basename(a.eingabe))
             d.verarbeite(zeile)
+            einspeisen(d.jetzt)
             d.takt(d.jetzt)
+    einspeisen(float("inf"))
+    for k in range(1, 4):
+        d.takt(d.jetzt + 20 * k)
     d.stopp(d.jetzt + 61, "Ende der Aufnahme")
     print(json.dumps(dict(d.statistik), ensure_ascii=False))
 
 
 def main():
+    Z.einrichten(sys.modules[__name__])
     ap = argparse.ArgumentParser(description="KIAudit Daemon " + VERSION)
     ap.add_argument("--konfig", default=STD_KONFIG)
     ap.add_argument("--logs", default=STD_LOGS)
@@ -1626,6 +1780,8 @@ def main():
     ap.add_argument("--home", default=None, help="Home des Benutzers (Standard: angemeldeter Benutzer)")
     ap.add_argument("--eingabe", help="eslogger-Aufnahme nachspielen statt live")
     ap.add_argument("--ausgabe", help="Ausgabeordner beim Nachspielen")
+    ap.add_argument("--zsh", help="Nachspielen: Hook-Datei (befehle.tsv) dazu einspeisen")
+    ap.add_argument("--inventar", help="Nachspielen: Inventar-Aufnahmen (JSON-Liste) einspeisen")
     a = ap.parse_args()
     if a.eingabe:
         if not a.ausgabe:

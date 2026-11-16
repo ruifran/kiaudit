@@ -10,6 +10,9 @@ Prüft jede Zeile aller roh/JJJJ-MM-TT.jsonl(.gz) in Datumsreihenfolge:
   - Hash jeder Zeile = sha256(Hash der Vorzeile + Zeile ohne h)
   - Kopfzeile jeder Datei verweist auf den letzten Hash der Vortagesdatei
   - Pausen ohne Puls (> 5 Min.) und gemeldete Lücken im ES-Strom
+  - Aufbewahrung (2b): Wurden alte Dateien gelöscht, darf die erste verbliebene
+    Datei auf einen Hash verweisen, den der Daemon vor dem Löschen in einem
+    Eintrag "aufbewahrung" festgehalten hat. Sonst fehlt der Anfang -> FEHLER.
 Rückgabewert 0 = Kette intakt, 1 = Fehler gefunden.
 """
 
@@ -51,7 +54,22 @@ def main():
         print("Keine Rohdateien gefunden.")
         return 1
 
+    # Aufbewahrungs-Einträge vorab sammeln: letzter Hash der gelöschten Dateien
+    geloescht = {}
+    for n in dateien:
+        oeffnen = gzip.open if n.endswith(".gz") else open
+        with oeffnen(os.path.join(a.roh, n), "rt", encoding="utf-8") as f:
+            for zeile in f:
+                if '"aufbewahrung"' in zeile:
+                    try:
+                        rec = json.loads(zeile)
+                    except ValueError:
+                        continue
+                    if rec.get("e") == "aufbewahrung" and rec.get("letzter_hash"):
+                        geloescht[rec["letzter_hash"]] = (rec.get("letzte_datei", "?"), n)
+
     vorher = "0" * 64
+    erste_zeile = True
     fehler = 0
     zeilen = 0
     luecken = []
@@ -72,6 +90,19 @@ def main():
                     print("FEHLER %s:%d nicht lesbar" % (n, nr))
                     fehler += 1
                     continue
+                if erste_zeile:
+                    erste_zeile = False
+                    v = rec.get("vorher")
+                    if rec.get("e") == "kopf" and v and v != vorher:
+                        if v in geloescht and geloescht[v][0] < n:
+                            print("INFO Kette beginnt bei %s; ältere Dateien bis %s gemäss Aufbewahrung gelöscht "
+                                  "(festgehalten in %s)" % (n, geloescht[v][0], geloescht[v][1]))
+                            vorher = v
+                        else:
+                            print("FEHLER %s:%d Anfang der Kette fehlt (Vordatei gelöscht ohne Aufbewahrungs-Eintrag)"
+                                  % (n, nr))
+                            fehler += 1
+                            vorher = v
                 rumpf = json.dumps(rec, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
                 soll = hashlib.sha256((vorher + rumpf).encode("utf-8")).hexdigest()
                 if soll != h:
@@ -83,6 +114,8 @@ def main():
                 e = rec.get("e")
                 if e == "luecke":
                     luecken.append("%s: ES-Ereignisse %s–%s fehlen" % (n, rec.get("von"), rec.get("bis")))
+                elif e == "aufbewahrung":
+                    print("INFO %s:%d Aufbewahrung: %s gelöscht" % (n, nr, ", ".join(rec.get("geloescht", []))))
                 elif e == "start":
                     starts += 1
                 elif e == "stopp":
