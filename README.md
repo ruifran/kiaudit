@@ -6,10 +6,10 @@ Automatisches, manipulationsgeschütztes Protokoll aller KI-Agenten auf dem Mac 
 
 ## Versionen
 
-| Tag | Inhalt |
-|---|---|
-| `v2a` | Erste lauffähige Architektur (Daemon, Starter, Prüfung) |
-| `v2b-1` | Aktueller Stand: Mitteilungen, Zusatzmodul, Installer/Deinstaller, erweiterte Tests |
+| Version | Commit | Inhalt |
+|---|---|---|
+| 2a | `08e70ff` | Erste lauffähige Architektur (Daemon, Starter, Prüfung) |
+| 2b-1 | `e0655c9` | Aktueller Stand: Mitteilungen, Zusatzmodul, Installer/Deinstaller, erweiterte Tests |
 
 ## Nicht in diesem Repo
 
