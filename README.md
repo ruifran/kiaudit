@@ -8,8 +8,8 @@ Automatisches, manipulationsgeschütztes Protokoll aller KI-Agenten auf dem Mac 
 
 | Version | Commit | Inhalt |
 |---|---|---|
-| 2a | `08e70ff` | Erste lauffähige Architektur (Daemon, Starter, Prüfung) |
-| 2b-1 | `e0655c9` | Aktueller Stand: Mitteilungen, Zusatzmodul, Installer/Deinstaller, erweiterte Tests |
+| 2a | `b949c51` | Erste lauffähige Architektur (Daemon, Starter, Prüfung) |
+| 2b-1 | `021a416` | Aktueller Stand: Mitteilungen, Zusatzmodul, Installer/Deinstaller, erweiterte Tests |
 
 ## Nicht in diesem Repo
 
