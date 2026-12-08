@@ -30,8 +30,8 @@ Kategorien: **vollständig**, **teilweise**, **fehlt**, **nicht sinnvoll**, **ge
 | `setowner` (chown) | **fehlt** | Selten; als Benutzer kaum möglich, darum wenig Nutzen. |
 | `setflags` (chflags) | **fehlt** | Z.B. versteckte oder unveränderliche Dateien. Selten. |
 | `setextattr` | **fehlt** | Sehr häufig (Quarantäne, Spotlight, Finder, Herkunftsangaben). Hohes Volumen, kleiner Nutzen. `com.apple.quarantine` beim Browser-Download von Claude wird heute schon indirekt über den Start von `xattr` gesehen. |
-| Verfügbarkeit | **zu messen** | Endpoint Security kennt alle vier als NOTIFY-Ereignisse. Ob `eslogger --list-events` sie auf macOS 27 anbietet, prüft der Daemon beim Start ohnehin (`verfuegbare_ereignisse`). |
-| Kosten | **zu messen** | eslogger filtert nicht nach Pfaden; alle Ereignisse gehen durch die Pipe. Der Daemon müsste sie vorfiltern (wie `modified:false`). |
+| Verfügbarkeit | **gemessen** | `eslogger --list-events` bietet alle vier auf macOS 27 an (`messungen.md`, Abschnitt 7). |
+| Kosten | **gemessen (kurz)** | 77 s: rund 230 `setmode`/min, fast alles `cfprefsd`; mit Time Machine über 1000 `setflags`/min. Keine Treffer auf heiklen Pfaden. eslogger filtert nicht nach Pfaden; der Daemon müsste vorfiltern (wie `modified:false`). |
 
 **Vorschlag:** `setmode` für heikle Pfade (u.a. `~/.ssh/`, `~/.aws/`, Shell-Profile, LaunchAgents) aufnehmen,
 `setowner` und `setflags` mit, `setextattr` nicht. Zuerst auf dem Mac 30 Minuten Alltag mit
@@ -101,9 +101,9 @@ mittel.
 
 ## Offen
 
-1. **`setmode` für heikle Pfade** (Abschnitt 2): neuer Ereignistyp, darum vorerst nicht. Zuerst Volumen auf dem Mac
-   messen.
+1. **`setmode` für heikle Pfade** (Abschnitt 2): neuer Ereignistyp, darum vorerst nicht. Volumen kurz gemessen
+   (`messungen.md`, Abschnitt 7).
 2. **Lasttest ohne Vorfilter**, Zahl in `messungen.md`.
-3. **Messungen auf dem Mac** (`setmode`-Volumen; launchd-Start und Signatur von Claude Code sind seit Dezember 2026 gemessen) und Probebetrieb mit den
+3. **Messungen auf dem Mac** (launchd-Start, Signatur von Claude Code und `setmode`-Volumen sind seit Dezember 2026 gemessen) und Probebetrieb mit den
    Kennzahlen. Gehört zu Phase 3 und 6.
 4. **NAS-Kopie** (Phase 4), **Privilege Separation** und **Santa** (Ausblick).

@@ -83,7 +83,7 @@ KIAudit runs as root. Install it only from a folder that no AI agent can write t
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
    SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-5:
-   `793bccc93885e04531e49490e6d6e0e8627bde09ceef8bad090c1a93680c7473`
+   `74db630cecae56cbb71127893b6a899cbf26c7620b990597c540701dc26eb0a4`
 3. Dry run, changes nothing:
    ```sh
    sudo bash installieren.sh --nur-pruefen

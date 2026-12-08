@@ -132,6 +132,33 @@ Ergebnis:
 Damit bleibt der Start über launchd eine Grenze. Ob eine Zeitregel («Agent ruft `open`/`launchctl` auf, innert
 Sekunden neuer Prozess mit ppid 1 → HINWEIS») ergänzt wird, ist nicht entschieden.
 
+## 7. Rechteänderungen: setmode, setowner, setflags, setextattr (Dezember 2026)
+
+Gemessen am 9.12.2026 mit `sudo eslogger setmode setowner setflags setextattr`, 77 Sekunden. `eslogger
+--list-events` bietet alle vier Ereignisse an. Während der Aufnahme: `git clone` dieses Repos, `chmod +x`,
+`chmod 600`, `chflags hidden` und `nohidden` auf eine Testdatei, sonst normaler Betrieb. Time Machine (`backupd`)
+lief gerade. Ausgewertet nur als Zählung (Programmname, Attribut, Treffer auf den heiklen Pfaden aus
+`agenten.conf`).
+
+| Ereignis | Anzahl | pro Minute | Hauptquellen |
+|---|---|---|---|
+| `setflags` | 1777 | ≈ 1385 | `backupd` 1769 (Time Machine), Outlook 5, `chflags` 2 |
+| `setmode` | 292 | ≈ 228 | `cfprefsd` 234, `git` 13, `duetexpertd` 11, WhatsApp 10, Gemini 8, `chmod` 2 |
+| `setowner` | 235 | ≈ 183 | `cfprefsd` 234 (immer zusammen mit `setmode`) |
+| `setextattr` | 37 | ≈ 29 | `logd` 20, `iconservicesagent` 6; Attribute u.a. `com.apple.logd.metadata`, `com.apple.runningboard.can-suspend-locked`, einmal `com.apple.quarantine` |
+
+Ergebnis:
+
+- Alle vier Ereignisse sind verfügbar und kommen zuverlässig an (`chmod` und `chflags` der Testdatei erfasst).
+- Das Volumen ist ohne Time Machine klein (einige hundert pro Minute, fast alles `cfprefsd` beim Schreiben von
+  Einstellungen). Mit Time Machine kommen über 1000 `setflags` pro Minute dazu. Zum Vergleich: `exec fork exit`
+  allein lag in Abschnitt 6 bei rund 25 pro Sekunde, der Eigenbetrieb von Claude.app bei rund 240 pro Minute.
+- Auf heiklen Pfaden gab es in der Aufnahme **keinen** Treffer. Für heikle Pfade wäre ein Vorfilter nach Pfad (wie
+  bei `close` mit `modified:false`) nötig und reichte aus.
+- `setextattr` hat wie erwartet wenig Nutzen; die Quarantäne von Downloads ist schon über den Start von `xattr`
+  sichtbar (Abschnitt 3).
+- Kurze Aufnahme: Für eine Aussage über einen ganzen Arbeitstag (Builds, `npm install`) fehlt eine längere Messung.
+
 ## Testdaten
 
 `tests/aufnahmen/*.jsonl.gz` sind aus den drei Originalaufnahmen mit `tests/werkzeuge/reduzieren.py` entstanden:
