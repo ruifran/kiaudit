@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: Version 2c-4. Englische Kurzfassung im [README](../README.md).
+Stand: Version 2c-5. Englische Kurzfassung im [README](../README.md).
 
 KIAudit protokolliert auf einem Mac, was KI-Agenten tun: Dateiänderungen, Programmstarts, Hintergrundobjekte,
 Änderungen an ihrer eigenen Konfiguration. Dazu kommen ein Inventar der Hintergrundprozesse und alle im Terminal
@@ -51,7 +51,8 @@ Ad-hoc-Signatur hängt am Programminhalt. `installieren.sh` baut den Starter dar
    Jeder Knoten trägt die `pidversion` aus dem `audit_token` (2c-3). `exec` erhöht sie (gemessen). Kommt ein
    Ereignis mit bekannter pid, aber anderer Version, ohne dass `fork` oder `exec` gesehen wurde (nach einer Lücke),
    gilt es als neuer Prozess und erbt nicht das Agenten-Label des alten. Seit 2c-4 nur noch, wenn auch Programm oder
-   Elternprozess abweichen: Ein fehlgeschlagener oder abgelehnter `exec` erhöht die Version ebenfalls, ohne
+   Elternprozess abweichen (Elternprozess seit 2c-5 über `original_ppid`, das beim Wechsel zu launchd gleich bleibt;
+   fehlt es, über `ppid`): Ein fehlgeschlagener oder abgelehnter `exec` erhöht die Version ebenfalls, ohne
    Ereignis (Apple-Forum, Thread 759939). Gezählt wird jeder Versionswechsel.
 4. Eigene Prozesse (Daemon, eslogger, `ps`/`lsof`/`launchctl` des Inventars und deren Kinder) werden verworfen.
    Endet ein solcher Prozess, wird seine pid wieder freigegeben (2c, Befund H1).

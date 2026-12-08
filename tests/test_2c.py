@@ -837,6 +837,37 @@ FAELLE += [("R9 Ordner ersetzt", fall_r9_ordner_ersetzt), ("R9 Eltern offen", fa
            ("R15 Uhr zurück", fall_r15_uhr_zurueck)]
 
 
+# ---------------------------------------------------------------------------
+# 2c-5: Rückmeldung von Gemini (original_ppid)
+# ---------------------------------------------------------------------------
+
+def fall_r16_reparent(code):
+    """R16: Claude Code endet, sein Kind fällt an launchd (ppid 1) und hat gleichzeitig eine neue pidversion
+    (fehlgeschlagener exec) -> original_ppid ist gleich, das Kind bleibt beim Agenten."""
+    u = Umgebung(code, "r16")
+    d = u.daemon()
+    kind = _agent_mit_kind(u)
+    u.ev(PV(701, 21, 700, u.home + "/.local/share/claude/versions/2.1.336", rp=700), "exit", {"stat": 0})
+    waise = PV(702, 51, 1, kind["executable"]["path"], "com.apple.bash", rp=700)
+    waise["original_ppid"] = 701
+    ziel = u.home + "/proj/waise.txt"
+    u.ev(waise, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(waise, "close", {"modified": True, "target": datei(ziel)})
+    neu = PV(702, 90, 1, kind["executable"]["path"], "com.apple.bash", rp=702)  # andere Herkunft
+    neu["original_ppid"] = 1
+    ziel2 = u.home + "/Documents/fremd.txt"
+    u.ev(neu, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel2)}})
+    u.ev(neu, "close", {"modified": True, "target": datei(ziel2)})
+    u.ende()
+    log = u.lesen("agenten/claude-code/2026-11-16.log")
+    ok = "waise.txt" in log and "fremd.txt" not in log and d.baum.prozess_ersetzt == 1
+    u.weg()
+    return ok, "Waise bleibt beim Agenten, anderer Prozess mit gleicher pid nicht"
+
+
+FAELLE += [("R16 Reparenting", fall_r16_reparent)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()
