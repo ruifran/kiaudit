@@ -1,4 +1,4 @@
-# Messungen (November 2026)
+# Messungen (November und Dezember 2026)
 
 Bevor KIAudit gebaut wurde, wurde mit `eslogger` gemessen, wie Claude Desktop auf einem Mac schreibt. Gemessen
 wurde auf macOS 27.2.1 mit Claude Desktop (Stand November 2026). Neuere Versionen können sich anders verhalten.
@@ -80,27 +80,57 @@ Seit 2c wird das als eigener Schreibweg «App (atomar)» erkannt und nicht mehr 
   `~/.copilot` und `~/.github-copilot-cli` an und bringt Computer Use als eigenes Programm `computer-use-mcp` mit
   (nicht gemessen).
 
-## Offen: Start über launchd
+## 5. Claude Code: Signatur (Dezember 2026)
 
-Aus dem Review (2c-2, [review-2026-12.md](review-2026-12.md)). Noch nicht gemessen.
+Gemessen am 9.12.2026 mit `codesign -dvv` auf demselben Mac, Claude Desktop mit Claude Code 2.1.335.
 
-Frage: Wie sieht ein Programm aus, das ein Agent nicht als Kind startet, sondern über launchd oder LaunchServices?
+| Datei | Art | Signatur |
+|---|---|---|
+| `~/Library/Application Support/Claude/claude-code/<Version>/<Hash>/claude.app/Contents/MacOS/claude` | macOS-Programm (App-Bundle, arm64), von Claude Desktop mitgeliefert | Identifier `com.anthropic.claude-code`, TeamIdentifier `Q6L2SF6YDW`, Authority «Developer ID Application: Anthropic PBC (Q6L2SF6YDW)» |
+| `~/Library/Application Support/Claude/claude-code-vm/<Version>/claude` | Linux-Programm (ELF, aarch64) | keine (läuft nur in Claudes VM, siehe Abschnitt 1) |
 
-Zu messen mit `eslogger exec fork exit` aus einem CLI-Agenten heraus:
+- Die Signing-ID `com.anthropic.claude-code` im Profil `claude-code` stimmt. Die Team-ID ist dieselbe wie bei
+  Claude Desktop, die Unterscheidung über die Signing-ID (seit 2c-4) ist also nötig.
+- Die Linux-Fassung erscheint auf dem Mac nie als eigener Prozess. Was sie schreibt, kommt wie in Abschnitt 1 von
+  `com.apple.Virtualization.VirtualMachine`.
+- Der native Installer (`~/.local/share/claude/versions/<Version>`) war auf diesem Mac nicht installiert und
+  `claude` nicht im `PATH`. Dessen Pfad und Signatur sind darum **nicht gemessen**; die Erkennung beruht weiter auf
+  der Anleitung von Anthropic und auf der Signing-ID.
 
-1. `open -a Terminal test.command` (Skript im Testordner)
-2. `open -a TextEdit datei.txt`
-3. `launchctl submit -l test.kiaudit -- /bin/sh -c 'touch <Testordner>/launchd.txt'`
-4. `osascript -e 'do shell script "touch <Testordner>/osa.txt"'` (Kind von osascript, zum Vergleich)
+## 6. Start über launchd (Dezember 2026)
 
-Pro Fall festhalten: ppid, `responsible_audit_token`, Zeitabstand zum Aufruf. Danach entscheiden: Regel im Daemon
-(Agent ruft `open`/`launchctl` auf, kurz darauf neuer Prozess mit ppid 1 → HINWEIS) oder nur Grenze dokumentieren.
+Gemessen am 9.12.2026 mit `sudo eslogger exec fork exit` (257 Ereignisse, rund 10 Sekunden). Die Aufrufe kamen aus
+einer zsh in Terminal, nicht aus einem Agenten. Für die Frage spielt das keine Rolle: Gesucht ist, ob irgendein Feld
+des gestarteten Prozesses noch auf den Aufrufer zeigt. Ausgewertet mit einem kleinen Skript, das nur die Felder unten
+ausgibt; die Rohaufnahme wird nicht veröffentlicht.
 
-## Offen: Claude Code aus dem nativen Installer
+**`original_ppid` und `parent_audit_token`:** eslogger gibt beide aus, in jedem Prozessobjekt. Die Felder im
+Prozessobjekt: `audit_token`, `cdhash`, `codesigning_flags`, `cs_validation_category`, `executable`, `group_id`,
+`is_es_client`, `is_platform_binary`, `original_ppid`, `parent_audit_token`, `ppid`, `responsible_audit_token`,
+`session_id`, `signing_id`, `start_time`, `team_id`, `tty`. Die Änderung aus 2c-5 (R16) greift also.
 
-Die Erkennung in 2c-2 beruht auf dem Pfad aus der Anleitung von Anthropic. Zu bestätigen mit einer Aufnahme:
-Pfad beim `exec`, `signing_id` und `team_id`. Ist das Programm signiert, die Signatur zusätzlich ins Profil
-`claude-code` eintragen.
+| Fall | Gestarteter Prozess | ppid / original_ppid / parent_audit_token | responsible process | Abstand zum Aufruf | Bezug zum Aufrufer |
+|---|---|---|---|---|---|
+| `launchctl submit -l test.kiaudit -- /bin/sh -c 'touch …'` | `xpcproxy test.kiaudit`, dann exec `/bin/sh` → `/bin/bash` → `/usr/bin/touch` (gleiche PID) | 1 / 1 / 1 (launchd) | der Prozess selbst | 15 ms bis `xpcproxy` | **keiner** |
+| `osascript -e 'do shell script "touch …"'` | `sh -c 'touch …'` | osascript / osascript / osascript | Terminal | 120 ms | vollständig, normales Kind |
+| `open -a Terminal test.command` (Terminal lief schon) | neue zsh im neuen Fenster, darin `/bin/sh test.command` | zsh des neuen Fensters (unter Terminal) | Terminal | 0,4 s bis zur neuen zsh | nur zufällig, weil auch der Aufrufer in Terminal lief |
+| `open -a TextEdit datei.txt` (TextEdit lief schon) | kein neuer Prozess | – | – | – | keiner; die laufende App öffnet die Datei selbst |
+
+Ergebnis:
+
+- Ein über `launchctl submit` gestarteter Prozess hat in **keinem** Feld einen Bezug zum Aufrufer: Elternprozess,
+  `original_ppid` und `parent_audit_token` sind launchd, der *responsible process* ist er selbst. Auch
+  `original_ppid` hilft hier nicht, weil der Prozess nie ein Kind des Aufrufers war.
+- `open -a` geht über LaunchServices. Läuft die App schon, startet nichts Neues; die App handelt in eigenem Namen
+  (bei Terminal: neue Shell unter Terminal). Ein Agent, der `open -a Terminal skript.command` aufruft, erscheint
+  darum als «Benutzer (Terminal)».
+- `osascript … do shell script` ist unproblematisch: Die Shell ist ein normales Kind und erbt den Agenten.
+- Der Aufruf von `open` bzw. `launchctl` selbst steht mit allen Argumenten unter dem Aufrufer im Protokoll. Eine
+  Verbindung zum Folgeprozess liesse sich nur über die Zeit herstellen (hier 15 ms bis 0,4 s).
+- Nicht gemessen: Start einer App, die noch nicht läuft (TextEdit war vom ersten Versuch noch offen).
+
+Damit bleibt der Start über launchd eine Grenze. Ob eine Zeitregel («Agent ruft `open`/`launchctl` auf, innert
+Sekunden neuer Prozess mit ppid 1 → HINWEIS») ergänzt wird, ist nicht entschieden.
 
 ## Testdaten
 
