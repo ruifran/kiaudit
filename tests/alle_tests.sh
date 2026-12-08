@@ -6,7 +6,8 @@
 # 1. Drei echte eslogger-Aufnahmen (gekürzt, anonymisiert) nachspielen und mit den Referenzen vergleichen
 # 2. Künstliche Kernfälle (test_synth.py)
 # 3. 2b-Teile: zsh-Abgleich, Inventar, Tagesbericht, Aufbewahrung (test_2b.sh)
-# 4. Ein Fall pro Audit-Korrektur (test_2c.py)
+# 4. Ein Fall pro Audit-Korrektur (test_2c.py), dazu die Fälle aus dem Review (2c-2)
+# 5. Synthetischer Lasttest (lasttest.py): Durchsatz und begrenzter Prozessbaum
 set -u
 cd "$(dirname "$0")" || exit 1
 CODE=../kiaudit
@@ -67,6 +68,13 @@ if python3 test_2c.py --code $CODE > "$T/2c.txt"; then
   echo "  OK      $(tail -1 "$T/2c.txt")"
 else
   sed 's/^/    /' "$T/2c.txt"; FEHLER=1
+fi
+
+echo "5. Synthetischer Lasttest"
+if python3 lasttest.py --code $CODE > "$T/last.txt"; then
+  sed 's/^/  OK      /' "$T/last.txt"
+else
+  sed 's/^/    /' "$T/last.txt"; FEHLER=1
 fi
 
 echo

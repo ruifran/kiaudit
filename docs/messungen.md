@@ -80,6 +80,28 @@ Seit 2c wird das als eigener Schreibweg «App (atomar)» erkannt und nicht mehr 
   `~/.copilot` und `~/.github-copilot-cli` an und bringt Computer Use als eigenes Programm `computer-use-mcp` mit
   (nicht gemessen).
 
+## Offen: Start über launchd
+
+Aus dem Review (2c-2, [review-2026-12.md](review-2026-12.md)). Noch nicht gemessen.
+
+Frage: Wie sieht ein Programm aus, das ein Agent nicht als Kind startet, sondern über launchd oder LaunchServices?
+
+Zu messen mit `eslogger exec fork exit` aus einem CLI-Agenten heraus:
+
+1. `open -a Terminal test.command` (Skript im Testordner)
+2. `open -a TextEdit datei.txt`
+3. `launchctl submit -l test.kiaudit -- /bin/sh -c 'touch <Testordner>/launchd.txt'`
+4. `osascript -e 'do shell script "touch <Testordner>/osa.txt"'` (Kind von osascript, zum Vergleich)
+
+Pro Fall festhalten: ppid, `responsible_audit_token`, Zeitabstand zum Aufruf. Danach entscheiden: Regel im Daemon
+(Agent ruft `open`/`launchctl` auf, kurz darauf neuer Prozess mit ppid 1 → HINWEIS) oder nur Grenze dokumentieren.
+
+## Offen: Claude Code aus dem nativen Installer
+
+Die Erkennung in 2c-2 beruht auf dem Pfad aus der Anleitung von Anthropic. Zu bestätigen mit einer Aufnahme:
+Pfad beim `exec`, `signing_id` und `team_id`. Ist das Programm signiert, die Signatur zusätzlich ins Profil
+`claude-code` eintragen.
+
 ## Testdaten
 
 `tests/aufnahmen/*.jsonl.gz` sind aus den drei Originalaufnahmen mit `tests/werkzeuge/reduzieren.py` entstanden:

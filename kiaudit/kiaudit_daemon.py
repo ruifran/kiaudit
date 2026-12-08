@@ -35,6 +35,7 @@ import os
 import pwd
 import queue
 import re
+import resource
 import signal
 import subprocess
 import sys
@@ -45,7 +46,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-1r"
+VERSION = "2c-2"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -164,6 +165,31 @@ def _proc_pidpath_fabrik():
 # Konfiguration (agenten.conf)
 # --------------------------------------------------------------------------
 
+def exec_muster_laden(m):
+    """Ein exec-Muster: Programmpfad (Regex), Argumente (Regex), Signatur (signing_ids, team_ids).
+
+    Alle angegebenen Teile müssen passen. Ein Muster nur mit Signatur erkennt ein Programm unabhängig von
+    Name und Ort (2c-2, Review: umbenannte oder versionierte Programme)."""
+    return (re.compile(m["programm_regex"]) if m.get("programm_regex") else None,
+            re.compile(m["arg_regex"]) if m.get("arg_regex") else None,
+            frozenset(m.get("signing_ids", [])), frozenset(m.get("team_ids", [])))
+
+
+def exec_passt(muster, exe, befehl, sid=None, tid=None):
+    pr, ar, sids, tids = muster
+    if pr is None and ar is None and not sids and not tids:
+        return False
+    if pr is not None and not pr.search(exe or ""):
+        return False
+    if ar is not None and not ar.search(befehl or ""):
+        return False
+    if sids and sid not in sids:
+        return False
+    if tids and tid not in tids:
+        return False
+    return True
+
+
 class Konfig(object):
     def __init__(self, pfad, home):
         with open(pfad, encoding="utf-8") as f:
@@ -192,12 +218,8 @@ class Konfig(object):
             if not wege:
                 wege.append({"name": "App", "signing_id": "*", "_tmp": None, "_prog": None})
             p["schreibwege"] = wege
-            p["_exec"] = [(re.compile(m["programm_regex"]),
-                           re.compile(m["arg_regex"]) if m.get("arg_regex") else None)
-                          for m in a.get("exec_muster", [])]
-            p["_unterdr"] = [(re.compile(m["programm_regex"]),
-                              re.compile(m["arg_regex"]) if m.get("arg_regex") else None)
-                             for m in a.get("exec_unterdruecken", [])]
+            p["_exec"] = [exec_muster_laden(m) for m in a.get("exec_muster", [])]
+            p["_unterdr"] = [exec_muster_laden(m) for m in a.get("exec_unterdruecken", [])]
             cu = a.get("computer_use") or {}
             p["cu"] = cu if cu.get("aktiv") else None
             self.agenten.append(p)
@@ -863,6 +885,8 @@ class Daemon(object):
         self.statistik = collections.Counter()
         self.letzter_puls = None
         self.letzte_pruefung = None
+        self.kennzahlen_live = None        # 2c-2: Funktion für Speicher, CPU, Warteschlange (nur live)
+        self.kennzahlen_stunde = None
         # 2b
         self.zsh = Z.ZshAbgleich(self)
         self.inventar = None               # wird in main_live / main_nachspielen gesetzt
@@ -1005,9 +1029,30 @@ class Daemon(object):
         for typ in list(self.mittel.keys()):
             if typ not in self.zaehler:
                 self.mittel[typ] *= 0.8
-        self.zaehler.clear()
         if self.live:
             self.baum.aufraeumen(lebt)
+        self.kennzahlen(ts)
+        self.zaehler.clear()
+
+    def kennzahlen(self, ts):
+        """2c-2 (Review, Dauerbetrieb): Messwerte alle 10 Minuten ins Rohprotokoll, einmal pro Stunde ins
+        Systemprotokoll. Grundlage für den Probebetrieb (Speicher, Last, Lücken)."""
+        k = {"e": "kennzahlen", "ereignisse_10min": sum(self.zaehler.values()),
+             "gelesen": self.statistik["gelesen"], "behalten": self.statistik["behalten"],
+             "luecke_ereignisse": self.statistik["luecke_ereignisse"], "baum": len(self.baum.k),
+             "agent_pfade": len(self.agent_pfade), "zsh_offen": len(self.zsh.offen), "zsh_es": len(self.zsh.es)}
+        if self.kennzahlen_live is not None:
+            try:
+                k.update(self.kennzahlen_live())
+            except Exception:
+                pass
+        self.roh.schreibe(k, ts)
+        stunde = zeit_lokal(ts)[:13]
+        if stunde != self.kennzahlen_stunde:
+            self.kennzahlen_stunde = stunde
+            teile = ["%s %s" % (n, k[n]) for n in ("ereignisse_10min", "baum", "luecke_ereignisse",
+                                                   "rss_max_mb", "cpu_s", "warteschlange") if n in k]
+            self.les.system(ts, "INFO", "Kennzahlen", ", ".join(teile), quelle="Kennzahlen")
 
     def meldung(self, ts, stufe, text, ziel="", agent="KIAudit", quelle="Daemon", ident=""):
         self.les.system(ts, stufe, text, ziel, ident, agent=agent, quelle=quelle)
@@ -1063,6 +1108,7 @@ class Daemon(object):
             self.roh.schreibe({"e": "seq_neu", "vorher": vorher, "jetzt": seq}, ts)
         else:
             fehlend = seq - vorher - 1
+            self.statistik["luecke_ereignisse"] += fehlend
             self.meldung(ts, "WARNUNG", "Lücke im ES-Strom: %d Ereignisse fehlen" % fehlend,
                          ident="#%d–%d" % (vorher + 1, seq - 1))
             self.roh.schreibe({"e": "luecke", "von": vorher + 1, "bis": seq - 1}, ts)
@@ -1488,15 +1534,15 @@ class Daemon(object):
         neu_agent = None
         if n is not None and not n["agent"]:
             for p in self.k.cli:
-                for pr, ar in p["_exec"]:
-                    if pr.search(exe) and (ar is None or ar.search(befehl)):
+                for mu in p["_exec"]:
+                    if exec_passt(mu, exe, befehl, tgt["sid"], tgt["tid"]):
                         n["agent"] = p["name"]
                         neu_agent = p
                         break
                 if neu_agent:
                     break
         for p in self.k.server:
-            if any(pr.search(exe) and (ar is None or ar.search(befehl)) for pr, ar in p["_exec"]):
+            if any(exec_passt(mu, exe, befehl, tgt["sid"], tgt["tid"]) for mu in p["_exec"]):
                 self._roh(basis, tgt, p["name"], cmd=befehl)
                 if self.einmal(datum_lokal(ts), "server", p["name"] + exe):
                     self.les.system(ts, "INFO", "Modellserver gestartet", befehl, "#%s" % seq,
@@ -1524,7 +1570,7 @@ class Daemon(object):
             # von launchd gestartete Dienste im Auftrag der App (XPC, z.B. MTLCompilerService)
             if tgt["pp"] == 1 and tgt["rp"] != tgt["pid"] and quelle is None:
                 eigen = True
-            unterdr = any(pr.search(exe) and (ar is None or ar.search(befehl)) for pr, ar in profil["_unterdr"])
+            unterdr = any(exec_passt(mu, exe, befehl, tgt["sid"], tgt["tid"]) for mu in profil["_unterdr"])
             weg = quelle if quelle in ("CLI", "Kindprozess") else self.schreibweg(profil, tgt, "")["name"]
             self._roh(basis, tgt, agent, w=weg, cmd=befehl, cwd=cwd,
                       eb=1 if eigen else None, ud=1 if unterdr else None)
@@ -1680,7 +1726,7 @@ def baum_saeen(d, nachschlagen):
                          "sp": ppid, "sx": "", "sa": None, "rp": None}
     for pid, n in d.baum.k.items():
         for p in d.k.cli:
-            if any(pr.search(n["exe"]) and (ar is None or ar.search(n["args"])) for pr, ar in p["_exec"]):
+            if any(exec_passt(mu, n["exe"], n["args"]) for mu in p["_exec"]):
                 n["agent"] = p["name"]
     for pid in list(d.baum.k.keys()):
         a = d.baum.agent_von(pid)
@@ -1695,6 +1741,17 @@ def baum_saeen(d, nachschlagen):
                                    "sid": None, "tid": None})
                 n["sa"] = p["name"] if p is not None else None
     return len(d.baum.k)
+
+
+WARTESCHLANGE = 20000
+
+
+def rueckstau(d, ts, laenge):
+    """2c-2: HINWEIS, wenn der Daemon nicht nachkommt (höchstens einmal pro Stunde). Läuft die Warteschlange voll,
+    bremst eslogger, und Endpoint Security verwirft Ereignisse (dann folgt die WARNUNG «Lücke im ES-Strom»)."""
+    if laenge >= WARTESCHLANGE // 2 and d.einmal(datum_lokal(ts), "rueckstau", zeit_lokal(ts)[:13]):
+        d.meldung(ts, "HINWEIS", "Rückstau: %d von %d Zeilen in der Warteschlange" % (laenge, WARTESCHLANGE),
+                  quelle="Kennzahlen")
 
 
 def leser(rohr, q, art):
@@ -1749,7 +1806,14 @@ def main_live(a):
     d.inventar = Z.Inventar(d, os.path.join(os.path.dirname(a.zustand), "inventar.json"), uid)
     anzahl = baum_saeen(d, nachschlagen)
     ereignisse = verfuegbare_ereignisse()
-    q = queue.Queue(maxsize=20000)  # L2: ≈ 40 MB bei Rückstau statt ≈ 400 MB
+    q = queue.Queue(maxsize=WARTESCHLANGE)  # L2: ≈ 40 MB bei Rückstau statt ≈ 400 MB
+
+    def kennzahlen_live():
+        ru = resource.getrusage(resource.RUSAGE_SELF)
+        # ru_maxrss: macOS in Byte, Linux in KB
+        rss = ru.ru_maxrss / 1048576.0 if sys.platform == "darwin" else ru.ru_maxrss / 1024.0
+        return {"rss_max_mb": int(rss), "cpu_s": int(ru.ru_utime + ru.ru_stime), "warteschlange": q.qsize()}
+    d.kennzahlen_live = kennzahlen_live
 
     def es_starten():
         p = subprocess.Popen([ESLOGGER] + ereignisse, stdout=subprocess.PIPE, bufsize=1 << 20)
@@ -1805,6 +1869,7 @@ def main_live(a):
                 es = es_starten()
             if jetzt - letzte_zsh >= 2:
                 letzte_zsh = jetzt
+                rueckstau(d, jetzt, q.qsize())
                 d.zsh.datei_lesen(jetzt)
             d.takt(jetzt)
         except Exception as e:

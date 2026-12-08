@@ -82,8 +82,8 @@ Dateien vorher.
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-1r:
-   `3c3680dd0a62b3d709e857aab4407794835c0eaadaa8a341a6ee7a72b9653a2a`
+   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-2:
+   `dc8985d3455ae77e5541a8e97d697340194b6ac8d3398510eda784f1f90d6295`
 3. Trockenlauf, ändert nichts:
    ```sh
    sudo bash installieren.sh --nur-pruefen
@@ -110,7 +110,10 @@ bash tests/alle_tests.sh
   Referenzausgaben (`tests/erwartet/`) verglichen. Die gekürzten Aufnahmen liefern genau dieselben Protokolle wie
   die Originale.
 - Künstliche Kernfälle, die Teile aus 2b (zsh-Abgleich, Inventar, Tagesbericht, Aufbewahrung) und ein Fall pro
-  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl).
+  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu sechs Fälle
+  aus dem externen Review in Version 2c-2 ([docs/review-2026-12.md](docs/review-2026-12.md)).
+- Ein synthetischer Lasttest (`tests/lasttest.py`) prüft Durchsatz und dass der Prozessbaum begrenzt bleibt. Er
+  ersetzt keinen Probebetrieb auf einem echten Mac.
 
 Installer und Startprogramm lassen sich nur auf einem echten Mac prüfen.
 
@@ -119,8 +122,16 @@ Installer und Startprogramm lassen sich nur auf einem echten Mac prüfen.
 - Was Claude in seiner Linux-VM ausführt (Befehle, Netzwerk), sieht macOS nicht. Sichtbar sind nur
   Dateiänderungen in freigegebenen Ordnern.
 - Computer Use lässt sich nur über ein Zeitfenster zuordnen, weil die gesteuerte App selbst schreibt.
-- CLI-Agenten werden über Programmname und Argumente erkannt. Ein umbenanntes Programm gilt als «Benutzer».
-- Jeder Prozess mit Benutzerrechten kann die Protokolle lesen (Gruppe admin) und den zsh-Hook fälschen.
+- CLI-Agenten werden über Programmpfad und Argumente erkannt, auf Wunsch auch über die Signatur. Ein umbenanntes
+  Programm ohne passende Signatur gilt als «Benutzer». Ändert ein Agent seine Helfer oder Pfade, kann ein Profil
+  veralten.
+- Programme, die ein Agent über launchd statt als Kind startet (`open`, `launchctl submit`), erscheinen als
+  «Benutzer». Noch nicht gemessen.
+- Jeder Prozess mit Benutzerrechten kann die Protokolle lesen (Gruppe admin) und den zsh-Hook fälschen. Das kann
+  den Abgleich der getippten Befehle verfälschen, nicht die Programmstarts aus Endpoint Security.
+- Bei hoher Last kann die Auswertung in Python nicht nachkommen; Endpoint Security verwirft dann Ereignisse. Lücken
+  werden gemeldet, nicht verhindert. Dafür schreibt KIAudit alle 10 Minuten Kennzahlen.
+- Die Auswertung läuft als root mit Festplattenvollzugriff; eine Trennung der Rechte gibt es noch nicht.
 - Die Hash-Kette zeigt Änderungen, verhindert sie aber nicht: Wer root hat, kann sie neu berechnen. Der Schutz
   beruht darauf, dass Agenten kein root haben.
 - KIAudit beobachtet und warnt nur. Es blockiert nichts und macht nichts rückgängig.

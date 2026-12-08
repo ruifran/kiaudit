@@ -82,8 +82,8 @@ KIAudit runs as root. Install it only from a folder that no AI agent can write t
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-1r:
-   `3c3680dd0a62b3d709e857aab4407794835c0eaadaa8a341a6ee7a72b9653a2a`
+   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-2:
+   `dc8985d3455ae77e5541a8e97d697340194b6ac8d3398510eda784f1f90d6295`
 3. Dry run, changes nothing:
    ```sh
    sudo bash installieren.sh --nur-pruefen
@@ -108,7 +108,10 @@ bash tests/alle_tests.sh
 - Three real `eslogger` recordings, reduced and anonymised (`tests/aufnahmen/`), are replayed and compared with
   reference output (`tests/erwartet/`). The reduced recordings produce exactly the same logs as the originals.
 - Synthetic core cases, the 2b features (zsh matching, inventory, daily report, retention), and one case per audit
-  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1).
+  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus six cases from
+  the external review in version 2c-2 ([docs/review-2026-12.md](docs/review-2026-12.md)).
+- A synthetic load test (`tests/lasttest.py`) checks throughput and that the process tree stays bounded. It does
+  not replace a trial run on a real Mac.
 
 The installer and the starter binary can only be tested on a real Mac.
 
@@ -117,8 +120,15 @@ The installer and the starter binary can only be tested on a real Mac.
 - What Claude runs inside its Linux VM (commands, network) is invisible to macOS. Only file changes in shared
   folders are visible.
 - Computer use can only be attributed by time window, because the controlled app writes the file itself.
-- CLI agents are recognised by program name and arguments. A renamed binary counts as "user".
-- Any process running as the user can read the logs (admin group) and tamper with the zsh hook.
+- CLI agents are recognised by program path and arguments, optionally by code signature. A renamed binary without
+  a matching signature counts as "user". Profiles may need updates when an agent changes its helpers or paths.
+- Programs that an agent starts through launchd instead of as a child (`open`, `launchctl submit`) appear as
+  "user". Not yet measured.
+- Any process running as the user can read the logs (admin group) and tamper with the zsh hook. That can distort
+  the matching of typed commands, not the program starts recorded by Endpoint Security.
+- Under heavy load the Python analysis may fall behind; Endpoint Security then drops events. Gaps are reported,
+  not prevented. KIAudit writes metrics every 10 minutes to measure this.
+- The analysis runs as root with Full Disk Access; there is no privilege separation yet.
 - The hash chain detects changes but does not prevent them: whoever has root can recompute it. Protection relies on
   agents not having root.
 - KIAudit only observes and warns. It does not block or undo anything.

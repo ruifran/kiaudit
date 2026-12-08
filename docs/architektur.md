@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: Version 2c-1r. Englische Kurzfassung im [README](../README.md).
+Stand: Version 2c-2. Englische Kurzfassung im [README](../README.md).
 
 KIAudit protokolliert auf einem Mac, was KI-Agenten tun: Dateiänderungen, Programmstarts, Hintergrundobjekte,
 Änderungen an ihrer eigenen Konfiguration. Dazu kommen ein Inventar der Hintergrundprozesse und alle im Terminal
@@ -67,7 +67,10 @@ Klassen:
 
 - **desktop**: Desktop-App, erkannt an signing_id, team_id oder App-Pfad. Mehrere Schreibwege möglich.
 - **cli**: CLI-Agent, erkannt an exec-Mustern (Programm und Argumente, z.B. `node …/@google/gemini-cli`).
-  Das Agenten-Label vererbt sich im Prozessbaum an alle Kinder.
+  Das Agenten-Label vererbt sich im Prozessbaum an alle Kinder. Ein Muster kann `programm_regex`, `arg_regex`,
+  `signing_ids` und `team_ids` enthalten; alle angegebenen Teile müssen passen (2c-2). ES meldet beim `exec` den
+  aufgelösten Pfad, also bei Claude Code aus dem nativen Installer `~/.local/share/claude/versions/<Version>` statt
+  `~/.local/bin/claude`.
 - **modellserver**: lokaler Modellserver, nur im Inventar.
 
 Mitgeliefert: `claude-desktop`, `github-copilot` (nur Erkennung), `claude-code`, `gemini-cli`, `codex`,
@@ -162,6 +165,25 @@ berechnen. Echten Schutz bringt erst eine Kopie ausserhalb des Macs (z.B. Syslog
 - Speicher: gesamt > 2 GB oder Rohprotokoll heute > 200 MB → WARNUNG; ein Ereignistyp > 10× Mittel → HINWEIS.
 - Programm mit KI-Merkmal (Team-ID oder Name), aber ohne Profil → HINWEIS «möglicher neuer Agent».
 - «Interner Fehler» höchstens 5× pro Stunde als WARNUNG, der Rest wird gezählt (2c, M3).
+- Warteschlange zwischen eslogger und Auswertung zur Hälfte voll → HINWEIS «Rückstau» (höchstens einmal pro
+  Stunde, 2c-2).
+
+## Kennzahlen (2c-2)
+
+Alle 10 Minuten schreibt der Daemon einen Eintrag `kennzahlen` ins Rohprotokoll, einmal pro Stunde eine Zeile ins
+Systemprotokoll:
+
+| Feld | Bedeutung |
+|---|---|
+| `ereignisse_10min` | gelesene ES-Ereignisse in den letzten 10 Minuten, inklusive Vorfilter |
+| `gelesen`, `behalten` | Summen seit dem Start |
+| `luecke_ereignisse` | Summe der fehlenden `global_seq_num` seit dem Start |
+| `baum`, `agent_pfade`, `zsh_offen`, `zsh_es` | Grösse der Strukturen im Speicher |
+| `rss_max_mb`, `cpu_s` | höchster Speicherbedarf und verbrauchte CPU-Zeit des Daemons (nur live) |
+| `warteschlange` | Zeilen, die auf die Auswertung warten (nur live, höchstens 20'000) |
+
+Damit lässt sich im Probebetrieb prüfen, ob Speicher und Last stabil bleiben und ob Lücken mit Lastspitzen
+zusammenfallen. `tests/lasttest.py` prüft Durchsatz und Grösse des Prozessbaums mit einem künstlichen Strom.
 
 ## Inventar (alle 15 Min.)
 
@@ -179,6 +201,9 @@ Ausgewertet wird in der Hauptschleife, weil dafür der Prozessbaum nötig ist.
 
 ## zsh-Hook und Abgleich
 
+- Der Daemon liest die Transportdatei relativ zum geöffneten Ordner (`dir_fd`, 2c-2): Der Ordner wird einmal
+  ohne Symlink geöffnet und sein Besitzer geprüft, Umbenennen, Lesen und Löschen laufen danach über diesen
+  Deskriptor. Ein später eingeschmuggelter Symlink wirkt nicht mehr auf fremde Ordner.
 - Der Hook liegt root-eigen in `/Library/Application Support/KIAudit/kiaudit.zsh` und wird aus `~/.zshrc`
   eingebunden. Er startet keine externen Programme, damit er selbst keine Programmstarts erzeugt.
 - Pro Befehl zwei Zeilen: B (Nummer, Art des ersten Worts, Ordner, Befehl wie eingegeben) und E (Exit-Code).
@@ -221,6 +246,32 @@ Festplattenvollzugriff (von Hand), Daemon, Mitteilungsdienst, Prüfung der Hash-
 - Was Claude in seiner Linux-VM ausführt (Befehle, Netzwerk), ist für macOS unsichtbar. Sichtbar sind nur
   Dateiänderungen in freigegebenen Ordnern.
 - Computer Use nur über ein Zeitfenster.
-- CLI-Agenten werden über Programmnamen und Argumente erkannt. Ein umbenanntes Programm gilt als «Benutzer».
-- Prozesse mit Benutzerrechten können die Protokolle lesen (Gruppe admin) und den zsh-Hook fälschen.
+- CLI-Agenten werden über Programmpfad und Argumente erkannt, auf Wunsch auch über die Signatur. Ein umbenanntes
+  oder an einen fremden Ort kopiertes Programm ohne passende Signatur gilt als «Benutzer». Nach Updates eines
+  Agenten (neue Helfer, andere Pfade) können Profile veralten.
+- Startet ein Agent ein Programm über launchd statt als Kind (z.B. `open -a Terminal skript.command`,
+  `launchctl submit`), ist launchd der Elternprozess, und der *responsible process* ist nicht der Agent. Der
+  Folgeprozess erscheint dann als «Benutzer». Sichtbar bleibt nur der Aufruf von `open` bzw. `launchctl` unter dem
+  Agenten. Noch nicht gemessen, siehe [messungen.md](messungen.md#offen-start-über-launchd).
+- Prozesse mit Benutzerrechten können die Protokolle lesen (Gruppe admin).
+- Der zsh-Hook läuft im Benutzerkontext: Jeder Prozess mit Benutzerrechten kann ihn abschalten oder falsche Zeilen
+  in die Transportdatei schreiben und so den Abgleich der getippten Befehle verfälschen. Die Programmstarts aus
+  Endpoint Security sind davon nicht betroffen.
+- Lastspitzen: Kommt die Auswertung in Python nicht nach, bremst eslogger, und Endpoint Security verwirft
+  Ereignisse. Das wird als Lücke gemeldet, aber nicht verhindert. Wie oft das im Alltag vorkommt, ist noch nicht
+  gemessen (Kennzahlen, Probebetrieb).
+- Die Auswertung läuft als root mit Festplattenvollzugriff (geerbt vom Starter). Eingaben aus dem Home des
+  Benutzers werden ohne Symlinks gelesen, aber eine Trennung der Rechte (Privilege Separation) gibt es nicht.
 - Der Schutz vor Fälschung beruht darauf, dass Agenten kein root haben.
+- KIAudit meldet nur, nachdem etwas geschehen ist. Es blockiert nichts.
+
+## Ausblick
+
+Nicht umgesetzt, als Optionen festgehalten (siehe [review-2026-12.md](review-2026-12.md)):
+
+- **Privilege Separation:** Nur eslogger und das Inventar (`ps`, `lsof`) laufen als root, die Auswertung unter einem
+  eigenen Systembenutzer (z.B. `_kiaudit`) ohne Festplattenvollzugriff.
+- **Santa (File Access Authorization):** heikle Pfade wie `~/.ssh` für Agenten sperren statt nur melden.
+  Blockieren braucht ES-AUTH-Ereignisse; das geht mit eslogger nicht.
+- **NAS-Kopie** (Syslog an ein NAS): der einzige wirksame Schutz der Protokolle gegen root.
+- **Installationspaket** (signiert und notarisiert), erst wenn andere KIAudit nutzen sollen.

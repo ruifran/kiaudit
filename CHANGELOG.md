@@ -3,6 +3,30 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-2 (Dezember 2026)
+
+Korrekturen aus einem externen Review ([docs/review-2026-12.md](docs/review-2026-12.md)).
+
+### Behoben
+- Claude Code aus dem nativen Installer wurde nicht erkannt: ES meldet den aufgelösten Pfad
+  `~/.local/share/claude/versions/<Version>`, das Profil erwartete `…/claude`. Neues Muster im Profil `claude-code`.
+- Lesen der zsh-Transportdatei: Zwischen der Prüfung des Ordners und dem Umbenennen konnte ein Prozess mit
+  Benutzerrechten den Ordner durch einen Symlink ersetzen. Jetzt wird der Ordner einmal ohne Symlink geöffnet, und
+  alle weiteren Schritte laufen relativ dazu (`dir_fd`).
+
+### Neu
+- exec-Muster in `agenten.conf` können `signing_ids` und `team_ids` verlangen. Ein Muster nur mit Signatur erkennt
+  ein Programm unabhängig von Name und Ort.
+- Kennzahlen: alle 10 Minuten ein Eintrag `kennzahlen` im Rohprotokoll, stündlich eine Zeile im Systemprotokoll
+  (Ereignisse, Prozessbaum, Lücken, Speicher, CPU, Warteschlange). HINWEIS «Rückstau», wenn die Warteschlange
+  halb voll ist. Die Statistik am Ende enthält `luecke_ereignisse`.
+- Tests: sechs Fälle in `tests/test_2c.py` (R1–R3), synthetischer Lasttest `tests/lasttest.py`.
+
+### Dokumentation
+- `docs/review-2026-12.md`: Bewertung des Reviews mit Belegstellen.
+- Grenzen ergänzt (Start über launchd, zsh-Hook im Benutzerkontext, Lastspitzen, fehlende Privilege Separation),
+  Abschnitte Kennzahlen und Ausblick in `docs/architektur.md`, offene Messungen in `docs/messungen.md`.
+
 ## 2c-1r (Dezember 2026)
 
 Korrekturen aus dem Audit vor der Installation ([docs/audit.md](docs/audit.md)). Diese Version ist eine
