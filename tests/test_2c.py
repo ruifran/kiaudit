@@ -528,6 +528,142 @@ FAELLE += [("R1 Claude Code", fall_r1_claude_code), ("R1 Signatur", fall_r1_sign
            ("R2 zsh Wettlauf", fall_r2_zsh_wettlauf), ("R3 Kennzahlen", fall_r3_kennzahlen)]
 
 
+# ---------------------------------------------------------------------------
+# 2c-3: Bestehendes verbessert (docs/gap-analyse.md)
+# ---------------------------------------------------------------------------
+
+def PV(pid, pv, ppid, exe, sid=None, tid=None, rp=None):
+    p = P(pid, ppid, exe, sid, tid, rp)
+    p["audit_token"]["pidversion"] = pv
+    return p
+
+
+def _agent_mit_kind(u):
+    """zsh (700) -> Claude Code (701) -> Kind 702 (pidversion 50). Liefert das Kind."""
+    sh = PV(700, 10, 1, "/bin/zsh", "com.apple.zsh", rp=700)
+    cc = PV(701, 20, 700, u.home + "/.local/share/claude/versions/2.1.336", rp=700)
+    u.ev(sh, "fork", {"child": cc})
+    cc2 = PV(701, 21, 700, cc["executable"]["path"], rp=700)
+    u.ev(cc, "exec", {"target": cc2, "args": ["claude"]})
+    kind = PV(702, 50, 701, "/bin/bash", "com.apple.bash", rp=700)
+    u.ev(cc2, "fork", {"child": kind})
+    return kind
+
+
+def fall_r4_pid_version(code):
+    """R4: exit des Agenten-Kinds verpasst, pid neu vergeben (andere pidversion) -> nicht dem Agenten zuordnen."""
+    u = Umgebung(code, "r4")
+    u.daemon()
+    _agent_mit_kind(u)
+    fremd = PV(702, 90, 1, "/usr/local/bin/werkzeug", rp=702)  # neuer Prozess, fork und exit verpasst
+    ziel = u.home + "/Documents/fremd.txt"
+    u.ev(fremd, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(fremd, "close", {"modified": True, "target": datei(ziel)})
+    u.ende()
+    ok = "fremd.txt" not in u.lesen("agenten/claude-code/2026-11-16.log")
+    u.weg()
+    return ok, "neuer Prozess mit alter pid nicht als Agent protokolliert"
+
+
+def fall_r4_exec_version(code):
+    """R4: exec erhöht die pidversion; Ereignisse danach gehören weiter zum Agenten."""
+    u = Umgebung(code, "r4e")
+    d = u.daemon()
+    kind = _agent_mit_kind(u)
+    kind2 = PV(702, 51, 701, "/usr/bin/python3", rp=700)
+    u.ev(kind, "exec", {"target": kind2, "args": ["python3", "skript.py"]})
+    ziel = u.home + "/proj/ausgabe.txt"
+    u.ev(kind2, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(kind2, "close", {"modified": True, "target": datei(ziel)})
+    u.ende()
+    ok = "ausgabe.txt" in u.lesen("agenten/claude-code/2026-11-16.log") and d.baum.versionswechsel == 0
+    u.weg()
+    return ok, "Zuordnung über exec hinweg erhalten, kein falscher Versionswechsel"
+
+
+def fall_r5_seq_doppelt(code):
+    """R5: dieselbe global_seq_num zweimal -> kein HINWEIS «Zähler neu begonnen»."""
+    u = Umgebung(code, "r5")
+    d = u.daemon()
+    sh = P(700, 1, "/bin/zsh", rp=700)
+    u.ev(sh, "fork", {"child": P(701, 700, "/bin/ls", rp=700)})
+    u.seq -= 1
+    u.ev(sh, "fork", {"child": P(702, 700, "/bin/ls", rp=700)})
+    u.ev(sh, "fork", {"child": P(703, 700, "/bin/ls", rp=700)})
+    u.ende()
+    sy = u.lesen("system/2026-11-16.log")
+    ok = "neu begonnen" not in sy and "Lücke" not in sy and d.statistik["seq_doppelt"] == 1
+    u.weg()
+    return ok, "doppelte Nummer gezählt, keine Meldung"
+
+
+def fall_r6_ausfall(code):
+    """R6: Neustart nach 30 Min. (sauber gestoppt) -> INFO; nach Absturz -> HINWEIS mit Dauer."""
+    u = Umgebung(code, "r6")
+    u.daemon()
+    u.ende()                       # sauberer Stopp bei t+120
+    u.t += 120 + 30 * 60
+    u.daemon()                     # zweiter Start, 30 Min. später
+    u.d.roh.sichern()
+    u.d.roh.f.flush()              # Absturz: kein Stopp
+    u.t += 45 * 60
+    u.daemon()
+    u.ende()
+    sy = u.lesen("system/2026-11-16.log")
+    ok = "INFO | KIAudit | Daemon | Überwachung unterbrochen: 30 Min." in sy \
+        and "HINWEIS | KIAudit | Daemon | Überwachung unterbrochen: 45 Min." in sy
+    u.weg()
+    return ok, "Unterbrechungen mit Dauer gemeldet"
+
+
+def fall_r6_tagesbericht(code):
+    """R6: Kopfzeile «Überwachung» im Tagesbericht."""
+    def zl(stufe, aktion):
+        return (0, stufe, "KIAudit", "Daemon", aktion, "", "")
+    a = Z.ueberwachung_text([])
+    b = Z.ueberwachung_text([zl("INFO", "Überwachung unterbrochen: 8 h 0 Min. nicht aktiv")])
+    c = Z.ueberwachung_text([zl("WARNUNG", "Lücke im ES-Strom: 5 Ereignisse fehlen"),
+                             zl("WARNUNG", "Lücke im ES-Strom: 2 Ereignisse fehlen"),
+                             zl("HINWEIS", "Überwachung unterbrochen: 3 Min. nicht aktiv"),
+                             zl("WARNUNG", "eslogger beendet (Code 1), Neustart 1")])
+    ok = a == "lückenlos" and b.startswith("lückenlos (1× aus") and c.startswith("mit Lücken: 2 Lücken (7 Ereignisse") \
+        and "1× unterbrochen" in c and "1× eslogger" in c
+    return ok, c
+
+
+def fall_r7_warnungen_gross(code):
+    """R7: WARNUNGEN.log über der Grenze -> HINWEIS, einmal pro Tag."""
+    u = Umgebung(code, "r7")
+    u.konf.schwellen["warnungen_log_hinweis_mb"] = 0
+    u.daemon()
+    with open(os.path.join(u.aus, "WARNUNGEN.log"), "a") as f:
+        f.write("x\n")
+    sh = P(700, 1, "/bin/zsh", rp=700)
+    u.ev(sh, "fork", {"child": P(701, 700, "/bin/ls", rp=700)})
+    u.ev(sh, "fork", {"child": P(702, 700, "/bin/ls", rp=700)}, dt=700)
+    u.ev(sh, "fork", {"child": P(703, 700, "/bin/ls", rp=700)}, dt=700)
+    u.ende()
+    ok = u.lesen("system/2026-11-16.log").count("WARNUNGEN.log ist") == 1
+    u.weg()
+    return ok, "Grössenhinweis einmal gemeldet"
+
+
+def fall_r8_parser(code):
+    """R8: verstümmelte Ausgaben von ps, lsof, launchctl -> keine Ausnahme, nur gültige Einträge."""
+    ps = Z.parse_ps("  PID\nabc def\n 12 1 501 01:02 /bin/zsh -l\n13 x 0 1 y\n\x00\xff\n14 1 0\n")
+    ls = Z.parse_lsof("p\npx12\nP\nn*:80\np55\ncnode\nn*:3000\nPTCP\nn127.0.0.1:1->2.2.2.2:3\n", "TCP")
+    lc = Z.parse_launchctl("PID\tStatus\tLabel\n-\t0\tcom.x\n77\t0\tcom.y\nkaputt\n")
+    ok = [x["pid"] for x in ps] == [12] and [(x["pid"], x["adr"]) for x in ls] == [(55, "*:3000")] \
+        and lc == {77: "com.y"} and Z.parse_ps(None) == [] and Z.etime_text("kaputt") is not None
+    return ok, "Parser robust gegen kaputte Zeilen"
+
+
+FAELLE += [("R4 PID-Version", fall_r4_pid_version), ("R4 exec-Version", fall_r4_exec_version),
+           ("R5 Seq doppelt", fall_r5_seq_doppelt), ("R6 Ausfall", fall_r6_ausfall),
+           ("R6 Tagesbericht", fall_r6_tagesbericht), ("R7 WARNUNGEN", fall_r7_warnungen_gross),
+           ("R8 Parser", fall_r8_parser)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()

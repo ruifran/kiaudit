@@ -3,6 +3,29 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-3 (Dezember 2026)
+
+Verbesserungen an bestehenden Funktionen aus der zweiten Review-Runde ([docs/gap-analyse.md](docs/gap-analyse.md)).
+Keine neuen Ereignistypen, keine Architekturänderung.
+
+### Verbessert
+- Prozessbaum mit `pidversion`: Nach einer Lücke (verpasstes `fork`/`exit`) erbt ein neuer Prozess mit alter pid
+  nicht mehr das Agenten-Label des alten. Kennzahl `versionswechsel`.
+- Neustart des Daemons meldet, wie lange die Überwachung unterbrochen war (INFO nach sauberem Stopp, HINWEIS nach
+  Absturz), Eintrag `ausfall` im Rohprotokoll.
+- Tagesbericht: Kopfzeile «Überwachung: lückenlos / mit Lücken: …»; bei Lücken auch in der Mitteilung.
+- Dieselbe `global_seq_num` zweimal ergibt keinen falschen HINWEIS «Zähler neu begonnen» mehr.
+- Atomares Schreiben mit `fsync` (`schreibe_text_atomar`, `schreibe_json_atomar`).
+- HINWEIS, wenn `WARNUNGEN.log` grösser als 20 MB wird (Schwelle `warnungen_log_hinweis_mb`).
+- Installer prüft die Signatur des Starters mit `codesign --verify --strict`.
+
+### Tests
+- Sieben Fälle R4–R8 in `tests/test_2c.py` (pidversion, exec, doppelte Sequenznummer, Unterbrechung,
+  Tagesbericht, Grösse von `WARNUNGEN.log`, kaputte ps/lsof/launchctl-Ausgaben).
+
+### Dokumentation
+- `docs/gap-analyse.md`; zweite Runde (Mistral, ChatGPT) in `docs/review-2026-12.md`.
+
 ## 2c-2 (Dezember 2026)
 
 Korrekturen aus einem externen Review ([docs/review-2026-12.md](docs/review-2026-12.md)).

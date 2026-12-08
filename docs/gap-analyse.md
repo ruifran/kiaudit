@@ -1,0 +1,99 @@
+# Gap-Analyse (Dezember 2026)
+
+Stand der Analyse: 2c-2 (Commit `1623726`). Grundlage: die Reviews in [review-2026-12.md](review-2026-12.md) und
+die Rückfrage von ChatGPT dazu. Geprüft am Quellcode, nicht an der Doku.
+
+Entscheid: Umgesetzt wird nur, was bestehende Funktionen verbessert. Das ist in Version 2c-3 geschehen und unten
+mit «(2c-3)» markiert. Neue Ereignistypen, Signaturen, NAS und Architekturänderungen bleiben offen.
+
+Kategorien: **vollständig**, **teilweise**, **fehlt**, **nicht sinnvoll**, **geplant** (Phase oder Ausblick).
+
+## 1. Ausfallzeiten des Collectors
+
+| Thema | Stand | Beleg |
+|---|---|---|
+| eslogger endet → WARNUNG und Neustart (bis 20×, mit Pause) | vollständig | `main_live`, Zweig `art == "ende"` |
+| Daemon stürzt ab → launchd startet neu | vollständig | `ch.kiaudit.daemon.plist`: `KeepAlive`, `ThrottleInterval` 10 |
+| Unsauberes Ende erkennen (Zustand, halbe Zeile) | vollständig | `Roh._letzten_hash_laden` (M4) |
+| Verlorene Ereignisse zählen | vollständig | Lücke in `global_seq_num` → WARNUNG und Eintrag `luecke`; Summe `luecke_ereignisse` (2c-2) |
+| Puls jede Minute im Rohprotokoll | vollständig | `Daemon.takt`, Eintrag `puls` |
+| Daemon schreibt nicht mehr → Mitteilung | vollständig | `kiaudit_mitteilung.py` (5 Min.) |
+| Dauer einer Unterbrechung | vollständig (2c-3) | `Daemon.ausfall_melden`: Abstand zur letzten Rohzeile, Eintrag `ausfall`, INFO nach sauberem Stopp, HINWEIS nach Absturz |
+| Ruhezustand von Ausfall unterscheiden | nicht nötig | Im Ruhezustand läuft der Daemon weiter und startet nicht neu; gemeldet werden nur echte Neustarts. |
+| Tagesbericht zeigt, ob die Überwachung vollständig war | vollständig (2c-3) | Kopfzeile «Überwachung: lückenlos / mit Lücken: …» (`ueberwachung_text`). Der Bericht entsteht weiterhin nur an Tagen mit Agenten-Aktivität. |
+
+## 2. Dateirechte und Metadaten
+
+| Ereignis | Stand | Bemerkung |
+|---|---|---|
+| `setmode` (chmod) | **fehlt** | Nicht abonniert (`ES_EREIGNISSE`). Wichtig für `chmod +x` auf Skripte und Rechte in `~/.ssh`. Erwartetes Volumen: mittel (git checkout, npm install, Builds). |
+| `setowner` (chown) | **fehlt** | Selten; als Benutzer kaum möglich, darum wenig Nutzen. |
+| `setflags` (chflags) | **fehlt** | Z.B. versteckte oder unveränderliche Dateien. Selten. |
+| `setextattr` | **fehlt** | Sehr häufig (Quarantäne, Spotlight, Finder, Herkunftsangaben). Hohes Volumen, kleiner Nutzen. `com.apple.quarantine` beim Browser-Download von Claude wird heute schon indirekt über den Start von `xattr` gesehen. |
+| Verfügbarkeit | **zu messen** | Endpoint Security kennt alle vier als NOTIFY-Ereignisse. Ob `eslogger --list-events` sie auf macOS 27 anbietet, prüft der Daemon beim Start ohnehin (`verfuegbare_ereignisse`). |
+| Kosten | **zu messen** | eslogger filtert nicht nach Pfaden; alle Ereignisse gehen durch die Pipe. Der Daemon müsste sie vorfiltern (wie `modified:false`). |
+
+**Vorschlag:** `setmode` für heikle Pfade (u.a. `~/.ssh/`, `~/.aws/`, Shell-Profile, LaunchAgents) aufnehmen,
+`setowner` und `setflags` mit, `setextattr` nicht. Zuerst auf dem Mac 30 Minuten Alltag mit
+`eslogger setmode setowner setflags` aufnehmen und das Volumen in `messungen.md` festhalten. Aufwand klein bis
+mittel.
+
+## 3. Prozessattribution
+
+| Thema | Stand | Beleg |
+|---|---|---|
+| Prozessbaum aus `fork`/`exec`/`exit`, Vererbung des Agenten | vollständig | `Prozessbaum` |
+| PID-Wiederverwendung bei gesehenem `fork` | vollständig | `Prozessbaum.fork` ersetzt den alten Knoten |
+| Eigene Hilfsprozesse freigeben | vollständig | H1 |
+| Elternteil beim Start merken (Prozess fällt später an launchd) | vollständig | Felder `sp`, `sx`, `sa` |
+| Zuordnung über *responsible process* | vollständig | `zuordnen`, Schritt 2 |
+| PID-Wiederverwendung bei **verpasstem** `fork` oder `exit` | vollständig (2c-3) | Knoten tragen `pidversion`; `exec` erhöht sie (in den Aufnahmen gemessen: 13 von 13). Andere Version ohne `fork`/`exec` → neuer Knoten. |
+| Start über launchd (`open`, `launchctl submit`) | **fehlt** | Als Grenze dokumentiert, Messung offen (`messungen.md`). |
+| Unsichere Zuordnung kennzeichnen | vollständig, ohne Zahlen | «Benutzer/claude-desktop?» (Computer Use), «unbekannt» mit HINWEIS «möglicher neuer Agent». Vertrauenswerte als Zahlen: **nicht sinnvoll**. |
+
+## 4. Integrität der Protokolle
+
+| Thema | Stand |
+|---|---|
+| SHA-256-Kette pro Zeile, Verkettung über Tagesdateien | vollständig |
+| Prüfung (`kiaudit_pruefen.py`), unsauberes Ende, Aufbewahrungs-Anker | vollständig |
+| Kürzen der letzten Datei erkennen (Zustand nicht in der Datei) | vollständig |
+| Kopie ausserhalb des Macs (NAS-Syslog) | geplant (Phase 4) |
+| Lokale Signatur, Secure Enclave, signierte Checkpoints | nicht sinnvoll: schützt nicht gegen root auf demselben Mac |
+
+## 5. Architektur
+
+| Thema | Stand |
+|---|---|
+| Lokal, keine Netzwerkverbindungen, nur Standardbibliothek | vollständig |
+| Netzwerk über LuLu, nicht in KIAudit | vollständig (bewusst) |
+| Privilege Separation | geplant (Ausblick) |
+| Santa für heikle Pfade | geplant (Ausblick) |
+| Dashboard, Visualisierung, Cloud, eigene Netzwerküberwachung | nicht sinnvoll für dieses Projekt |
+| Verhaltensregeln über mehrere Ereignisse | teilweise: Massenänderung, Massenlöschung, heikle Pfade, Persistenz, Dienst gestoppt. Weitere Korrelation erst nach dem Probebetrieb. |
+
+## 6. Tests
+
+| Thema | Stand |
+|---|---|
+| Echte Aufnahmen, synthetische Kernfälle, 20 Audit- und Review-Fälle, Lasttest | vollständig |
+| PID-Wiederverwendung mit verpasstem `exit` | vollständig (2c-3, R4) |
+| Verstümmelte Ausgaben von `ps`, `lsof`, `launchctl` | vollständig (2c-3, R8) |
+| Doppelte `global_seq_num` | vollständig (2c-3, R5; vorher fälschlich «Zähler neu begonnen») |
+| Lasttest ohne Vorfilter | fehlt |
+| Echter eslogger, Installer, Starter | geplant (Phase 3 und 6, nur auf dem Mac) |
+
+## Weitere Kleinigkeiten (2c-3)
+
+- `fsync` beim atomaren Schreiben (`schreibe_text_atomar`, `schreibe_json_atomar`).
+- `codesign --verify --strict` für den Starter im Installer.
+- HINWEIS, wenn `WARNUNGEN.log` grösser als 20 MB wird.
+
+## Offen
+
+1. **`setmode` für heikle Pfade** (Abschnitt 2): neuer Ereignistyp, darum vorerst nicht. Zuerst Volumen auf dem Mac
+   messen.
+2. **Lasttest ohne Vorfilter**, Zahl in `messungen.md`.
+3. **Messungen auf dem Mac** (launchd-Start, Signatur von Claude Code, `setmode`-Volumen) und Probebetrieb mit den
+   Kennzahlen. Gehört zu Phase 3 und 6.
+4. **NAS-Kopie** (Phase 4), **Privilege Separation** und **Santa** (Ausblick).

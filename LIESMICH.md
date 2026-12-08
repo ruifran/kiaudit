@@ -82,8 +82,8 @@ Dateien vorher.
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-2:
-   `dc8985d3455ae77e5541a8e97d697340194b6ac8d3398510eda784f1f90d6295`
+   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-3:
+   `bc1a62f3cd13fff4f15d95ba24d30259505d1284a9f5eb3b2749dd7ec172269b`
 3. Trockenlauf, ändert nichts:
    ```sh
    sudo bash installieren.sh --nur-pruefen
@@ -110,8 +110,8 @@ bash tests/alle_tests.sh
   Referenzausgaben (`tests/erwartet/`) verglichen. Die gekürzten Aufnahmen liefern genau dieselben Protokolle wie
   die Originale.
 - Künstliche Kernfälle, die Teile aus 2b (zsh-Abgleich, Inventar, Tagesbericht, Aufbewahrung) und ein Fall pro
-  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu sechs Fälle
-  aus dem externen Review in Version 2c-2 ([docs/review-2026-12.md](docs/review-2026-12.md)).
+  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu 13 Fälle
+  aus den externen Reviews in den Versionen 2c-2 und 2c-3 ([docs/review-2026-12.md](docs/review-2026-12.md)).
 - Ein synthetischer Lasttest (`tests/lasttest.py`) prüft Durchsatz und dass der Prozessbaum begrenzt bleibt. Er
   ersetzt keinen Probebetrieb auf einem echten Mac.
 
