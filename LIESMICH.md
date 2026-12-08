@@ -83,7 +83,7 @@ Dateien vorher.
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
    SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-4:
-   `58d05fe8362f2e5f9baa4c4010321e228cc9626fff45635262589cc6e8b0fec0`
+   `f616b6e149206863e8b493ea33aae7f3ee5ab1457e9d591edacd9927eb1dd942`
 3. Trockenlauf, ändert nichts:
    ```sh
    sudo bash installieren.sh --nur-pruefen

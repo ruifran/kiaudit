@@ -48,7 +48,7 @@ mittel.
 | Elternteil beim Start merken (Prozess fällt später an launchd) | vollständig | Felder `sp`, `sx`, `sa` |
 | Zuordnung über *responsible process* | vollständig | `zuordnen`, Schritt 2 |
 | PID-Wiederverwendung bei **verpasstem** `fork` oder `exit` | vollständig (2c-3, 2c-4) | Knoten tragen `pidversion`; `exec` erhöht sie (in den Aufnahmen gemessen: 13 von 13). Andere Version ohne `fork`/`exec` → neuer Knoten, seit 2c-4 nur, wenn auch Programm oder Elternprozess abweichen (fehlgeschlagener `exec` erhöht die Version auch). |
-| Claude Code (native) nicht als Claude Desktop | vollständig (2c-4) | Gleiche Team-ID; Team-ID zählt für Desktop nur mit App-Pfad, CLI-Label geht vor, Muster mit Signing-ID. |
+| Claude Code (native) nicht als Claude Desktop | vollständig (2c-4) | Gleiche Team-ID; Desktop nur noch über Signing-ID oder App-Pfad, CLI-Label geht vor, Muster mit Signing-ID. |
 | Datei des Agenten umbenannt | vollständig (2c-4) | Urheber wandert zum neuen Namen, alter Name wird vergessen. |
 | Start über launchd (`open`, `launchctl submit`) | **fehlt** | Als Grenze dokumentiert, Messung offen (`messungen.md`). |
 | Unsichere Zuordnung kennzeichnen | vollständig, ohne Zahlen | «Benutzer/claude-desktop?» (Computer Use), «unbekannt» mit HINWEIS «möglicher neuer Agent». Vertrauenswerte als Zahlen: **nicht sinnvoll**. |

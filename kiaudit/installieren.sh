@@ -157,11 +157,14 @@ schritt "Ordner anlegen" \
 install -d -o root -g wheel -m 0755 "$ZIEL" "$BIN"
 # 2c-4: Der Daemon schreibt als root in diesen Ordner. Elternordner und Ordner selbst dürfen nicht umlenkbar sein.
 ELTERN_LOGS=$(dirname "$LOGS")
-read -r E_UID E_RECHTE < <(stat -f '%u %Lp' "$ELTERN_LOGS")
+if [[ -L $ELTERN_LOGS || ! -d $ELTERN_LOGS ]]; then stopp "$ELTERN_LOGS ist kein Ordner oder ein Symlink"; fi
+E_UID=$(stat -f '%u' "$ELTERN_LOGS") || stopp "Rechte von $ELTERN_LOGS nicht lesbar"
+E_RECHTE=$(stat -f '%Lp' "$ELTERN_LOGS") || stopp "Rechte von $ELTERN_LOGS nicht lesbar"
 [[ $E_UID == 0 && $(( 8#$E_RECHTE & 8#022 )) == 0 ]] \
   || stopp "$ELTERN_LOGS gehört nicht root oder ist für andere beschreibbar (uid $E_UID, Rechte $E_RECHTE)"
 if [[ -L $LOGS ]]; then stopp "$LOGS ist ein Symlink"; fi
 if [[ -e $LOGS && $(stat -f '%u' "$LOGS") != 0 ]]; then stopp "$LOGS gehört nicht root"; fi
+if [[ -e $LOGS && $(( 8#$(stat -f '%Lp' "$LOGS") & 8#022 )) != 0 ]]; then stopp "$LOGS ist für Gruppe oder andere beschreibbar"; fi
 install -d -o root -g admin -m 0750 "$LOGS" "$LOGS/system"
 ok "angelegt"
 

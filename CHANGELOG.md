@@ -11,7 +11,7 @@ Verbesserungen bestehender Funktionen.
 
 ### Korrigiert
 - Claude Code aus dem nativen Installer wurde als «claude-desktop» protokolliert (gleiche Team-ID `Q6L2SF6YDW`).
-  Die Team-ID zählt für Desktop-Profile nur noch zusammen mit dem App-Pfad, ein erkannter CLI-Agent geht vor, und
+  Die Team-ID zählt für Desktop-Profile nicht mehr (nur Signing-ID oder App-Pfad), ein erkannter CLI-Agent geht vor, und
   `claude-code` hat ein Muster mit der Signing-ID `com.anthropic.claude-code`.
 - Ein fehlgeschlagener `exec` erhöht die `pidversion` ohne Ereignis; 2c-3 verlor dann das Agenten-Label. Ein neuer
   Prozess wird nur noch angenommen, wenn auch Programm oder Elternprozess abweichen. `versionswechsel` zählt weiter,

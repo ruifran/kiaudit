@@ -978,8 +978,8 @@ class Daemon(object):
                 probleme.append("ist kein Ordner")
             if st.st_uid != self.ordner_uid:
                 probleme.append("gehört uid %d" % st.st_uid)
-            if st.st_mode & 0o002:
-                probleme.append("für alle beschreibbar")
+            if st.st_mode & 0o022:
+                probleme.append("für Gruppe oder andere beschreibbar")
             if self.ordner_inode is None:
                 self.ordner_inode = (st.st_dev, st.st_ino)
             elif (st.st_dev, st.st_ino) != self.ordner_inode:
@@ -1243,7 +1243,7 @@ class Daemon(object):
     # ---------- Zuordnung ----------
     def _passt_desktop(self, p, exe, sid, tid):
         # 2c-4: Die Team-ID allein reicht nicht mehr: Anthropic signiert Claude Desktop und Claude Code mit
-        # derselben Team-ID. Sie zählt nur noch zusammen mit dem App-Pfad. Andere Programme mit dieser Team-ID
+        # derselben Team-ID. Sie zählt nicht mehr, nur Signing-ID oder App-Pfad. Andere Programme mit dieser Team-ID
         # werden über ihr eigenes Profil erkannt oder erscheinen als «möglicher neuer Agent».
         if sid is not None and sid in p["signing_ids"]:
             return True

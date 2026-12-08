@@ -71,7 +71,7 @@ Ad-hoc-Signatur hängt am Programminhalt. `installieren.sh` baut den Starter dar
 Klassen:
 
 - **desktop**: Desktop-App, erkannt an signing_id oder App-Pfad. Mehrere Schreibwege möglich. Die team_id zählt
-  seit 2c-4 nur zusammen mit dem App-Pfad: Anthropic signiert Claude Desktop und Claude Code mit derselben Team-ID
+  seit 2c-4 nicht mehr (Feld `team_ids` bleibt als Angabe im Profil): Anthropic signiert Claude Desktop und Claude Code mit derselben Team-ID
   `Q6L2SF6YDW`. Claude Code hat die Signing-ID `com.anthropic.claude-code` (laut Rückmeldungen, lokal noch nicht
   gemessen) und ein eigenes Muster im Profil `claude-code`.
 - **cli**: CLI-Agent, erkannt an exec-Mustern (Programm und Argumente, z.B. `node …/@google/gemini-cli`).

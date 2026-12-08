@@ -811,7 +811,8 @@ def fall_r14_zsh_hardlink(code):
     u.ende()
     with open(ziel) as f:
         inhalt = f.read()
-    ok = inhalt == "fremd\n" and d.statistik["zsh"] == 0 and "Hardlink" in u.lesen("WARNUNGEN.log")
+    ok = inhalt == "fremd\n" and d.statistik["zsh"] == 0 and d.statistik["zsh_kaputt"] == 0 \
+        and "Hardlink" in u.lesen("WARNUNGEN.log")
     u.weg()
     return ok, "Hardlink erkannt, nicht gelesen"
 
