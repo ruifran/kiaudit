@@ -50,7 +50,7 @@ mittel.
 | PID-Wiederverwendung bei **verpasstem** `fork` oder `exit` | vollständig (2c-3, 2c-4) | Knoten tragen `pidversion`; `exec` erhöht sie (in den Aufnahmen gemessen: 13 von 13). Andere Version ohne `fork`/`exec` → neuer Knoten, seit 2c-4 nur, wenn auch Programm oder Elternprozess abweichen (fehlgeschlagener `exec` erhöht die Version auch). |
 | Claude Code (native) nicht als Claude Desktop | vollständig (2c-4) | Gleiche Team-ID; Desktop nur noch über Signing-ID oder App-Pfad, CLI-Label geht vor, Muster mit Signing-ID. |
 | Datei des Agenten umbenannt | vollständig (2c-4) | Urheber wandert zum neuen Namen, alter Name wird vergessen. |
-| Start über launchd (`open`, `launchctl submit`) | **fehlt** | Als Grenze dokumentiert, Messung offen (`messungen.md`). |
+| Start über launchd (`open`, `launchctl submit`) | **fehlt** | Als Grenze dokumentiert. Gemessen (Dezember 2026): kein Feld zeigt auf den Aufrufer, nur die Zeit verbindet Aufruf und Folgeprozess (`messungen.md`, Abschnitt 6). |
 | Unsichere Zuordnung kennzeichnen | vollständig, ohne Zahlen | «Benutzer/claude-desktop?» (Computer Use), «unbekannt» mit HINWEIS «möglicher neuer Agent». Vertrauenswerte als Zahlen: **nicht sinnvoll**. |
 
 ## 4. Integrität der Protokolle
@@ -104,6 +104,6 @@ mittel.
 1. **`setmode` für heikle Pfade** (Abschnitt 2): neuer Ereignistyp, darum vorerst nicht. Zuerst Volumen auf dem Mac
    messen.
 2. **Lasttest ohne Vorfilter**, Zahl in `messungen.md`.
-3. **Messungen auf dem Mac** (launchd-Start, Signatur von Claude Code, `setmode`-Volumen) und Probebetrieb mit den
+3. **Messungen auf dem Mac** (`setmode`-Volumen; launchd-Start und Signatur von Claude Code sind seit Dezember 2026 gemessen) und Probebetrieb mit den
    Kennzahlen. Gehört zu Phase 3 und 6.
 4. **NAS-Kopie** (Phase 4), **Privilege Separation** und **Santa** (Ausblick).

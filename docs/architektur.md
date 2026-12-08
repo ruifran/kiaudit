@@ -275,7 +275,8 @@ Festplattenvollzugriff (von Hand), Daemon, Mitteilungsdienst, Prüfung der Hash-
 - Startet ein Agent ein Programm über launchd statt als Kind (z.B. `open -a Terminal skript.command`,
   `launchctl submit`), ist launchd der Elternprozess, und der *responsible process* ist nicht der Agent. Der
   Folgeprozess erscheint dann als «Benutzer». Sichtbar bleibt nur der Aufruf von `open` bzw. `launchctl` unter dem
-  Agenten. Noch nicht gemessen, siehe [messungen.md](messungen.md#offen-start-über-launchd).
+  Agenten. Gemessen im Dezember 2026: kein Feld zeigt auf den Aufrufer, siehe
+  [messungen.md](messungen.md#6-start-über-launchd-dezember-2026).
 - Prozesse mit Benutzerrechten können die Protokolle lesen (Gruppe admin).
 - Der Daemon öffnet seine Protokolldateien über den Pfad. Gegen einen Austausch des Ordners schützen die Rechte von
   `/Library/Logs` (nur root); KIAudit prüft das und warnt, schreibt aber nicht über `dir_fd` (2c-4).
