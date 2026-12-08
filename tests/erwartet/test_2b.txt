@@ -39,14 +39,20 @@ es2: 5
 2026-11-16 17:07:05 | INFO | Benutzer | Terminal | gestartet (ohne eingegebenen Befehl) | git status --porcelain | #1097
 
 == system/2026-11-16.log
+2026-11-16 07:00:01 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 2, luecke_ereignisse 0 | 
 2026-11-16 07:00:01 | INFO | KIAudit | Daemon | Aufbewahrung: 1 Rohdateien (älter als 2026-08-18), 2 lesbare Dateien (älter als 2025-11-16), 0 Zeilen verlauf.log gelöscht |  | 
+2026-11-16 17:00:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 2, baum 4, luecke_ereignisse 0 | 
 2026-11-16 17:03:00 | HINWEIS | claude-desktop | Computer Use | Computer Use aktiv | Signal: app-cu-helper läuft | 
 2026-11-16 17:06:00 | INFO | claude-desktop | Computer Use | Computer-Use-Fenster beendet | claude-desktop | 
 2026-11-16 17:07:00 | HINWEIS | Benutzer | zsh-Hook | zsh ohne KIAudit-Hook gestartet (Hook entfernt oder .zshrc geändert?) | zsh pid 650 | 
 2026-11-16 17:07:04 | HINWEIS | Benutzer | zsh-Hook | zsh-Hook meldet keine Befehle mehr, Programme laufen aber | zsh pid 600 (/dev/ttys003) | 
+2026-11-16 18:00:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 1, baum 48, luecke_ereignisse 0 | 
+2026-11-16 19:00:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 1, baum 47, luecke_ereignisse 0 | 
+2026-11-16 20:01:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 47, luecke_ereignisse 0 | 
 2026-11-16 20:01:00 | INFO | KIAudit | Daemon | Tagesbericht erstellt | claude-desktop: 4 Dateien, 1 Programm; 0 Warnungen | tagesbericht/2026-11-16.md
 2026-11-16 20:05:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
-2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-1r, Nachspielen von es2.jsonl | 
+2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-2, Nachspielen von es2.jsonl | 
+2026-11-16 20:30:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 0, luecke_ereignisse 0 | 
 2026-11-16 20:36:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
 
 == hintergrund/verlauf.log
@@ -166,17 +172,17 @@ Keine.
 
 == Prüfung Hash-Kette
 INFO Kette beginnt bei 2026-11-16.jsonl; ältere Dateien bis 2026-07-01.jsonl.gz gemäss Aufbewahrung gelöscht (festgehalten in 2026-11-16.jsonl)
-INFO 2026-11-16.jsonl:4 Aufbewahrung: 2026-07-01.jsonl.gz gelöscht
-HINWEIS 2026-11-16.jsonl:6 599 Min. ohne Ereignis mit Zeitstempel
-HINWEIS 2026-11-16.jsonl:67 12 Min. ohne Ereignis mit Zeitstempel
-HINWEIS 2026-11-16.jsonl:69 22 Min. ohne Ereignis mit Zeitstempel
-HINWEIS 2026-11-16.jsonl:72 10 Min. ohne Ereignis mit Zeitstempel
-HINWEIS 2026-11-16.jsonl:73 20 Min. ohne Ereignis mit Zeitstempel
-HINWEIS 2026-11-16.jsonl:80 40 Min. ohne Ereignis mit Zeitstempel
-HINWEIS 2026-11-16.jsonl:81 30 Min. ohne Ereignis mit Zeitstempel
-HINWEIS 2026-11-16.jsonl:84 30 Min. ohne Ereignis mit Zeitstempel
-HINWEIS 2026-11-16.jsonl:90 14 Min. ohne Ereignis mit Zeitstempel
-1 Dateien, 98 Zeilen, 1 Starts, 2 Stopps, letzter Hash …
+INFO 2026-11-16.jsonl:5 Aufbewahrung: 2026-07-01.jsonl.gz gelöscht
+HINWEIS 2026-11-16.jsonl:7 599 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:69 12 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:72 22 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:76 10 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:78 20 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:88 40 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:90 30 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:94 30 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:101 14 Min. ohne Ereignis mit Zeitstempel
+1 Dateien, 110 Zeilen, 1 Starts, 2 Stopps, letzter Hash …
 Kette intakt.
 == Passwort/Token im Klartext?
 nein

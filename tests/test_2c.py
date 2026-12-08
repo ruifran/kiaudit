@@ -384,6 +384,150 @@ FAELLE = [("H1", fall_h1), ("H3 Datei", fall_h3_datei), ("H3 Inventar", fall_h3_
           ("M6", fall_m6), ("L1", fall_l1), ("L3", fall_l3), ("L4", fall_l4), ("Download-Muster", fall_download)]
 
 
+# ---------------------------------------------------------------------------
+# 2c-2: Fälle aus dem externen Review (docs/review-2026-12.md)
+# ---------------------------------------------------------------------------
+
+def fall_r1_claude_code(code):
+    """R1: Claude Code aus dem nativen Installer (aufgelöster Pfad ~/.local/share/claude/versions/<Version>)."""
+    u = Umgebung(code, "r1")
+    u.daemon()
+    sh = P(700, 1, "/bin/zsh", "com.apple.zsh", rp=700)
+    exe = u.home + "/.local/share/claude/versions/2.1.336"
+    cc = P(701, 700, exe, rp=700)
+    u.ev(sh, "fork", {"child": cc})
+    u.ev(cc, "exec", {"target": cc, "args": ["claude"], "cwd": datei(u.home + "/proj")})
+    kind = P(702, 701, "/bin/bash", "com.apple.bash", rp=700)
+    u.ev(cc, "fork", {"child": kind})
+    u.ev(kind, "exec", {"target": kind, "args": ["bash", "-c", "echo hallo > notiz.txt"]})
+    ziel = u.home + "/proj/notiz.txt"
+    u.ev(kind, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(kind, "close", {"modified": True, "target": datei(ziel)})
+    u.ende()
+    a = u.lesen("agenten/claude-code/2026-11-16.log")
+    ok = "Agent gestartet" in a and "notiz.txt" in a
+    u.weg()
+    return ok, "Claude Code im Versionsordner erkannt, Kindprozess zugeordnet"
+
+
+def fall_r1_signatur(code):
+    """R1: exec-Muster nur mit team_ids erkennt ein umbenanntes Programm."""
+    u = Umgebung(code, "r1s")
+    for p in u.konf.cli:
+        if p["name"] == "codex":
+            p["_exec"].append(M.exec_muster_laden({"team_ids": ["TEAMTEST01"]}))
+    u.daemon()
+    sh = P(700, 1, "/bin/zsh", "com.apple.zsh", rp=700)
+    x = P(701, 700, "/tmp/irgendwas", "com.example.umbenannt", "TEAMTEST01", rp=700)
+    u.ev(sh, "fork", {"child": x})
+    u.ev(x, "exec", {"target": x, "args": ["irgendwas"]})
+    u.ende()
+    ok = "Agent gestartet" in u.lesen("agenten/codex/2026-11-16.log")
+    leer = not M.exec_passt(M.exec_muster_laden({}), "/bin/ls", "ls")
+    u.weg()
+    return ok and leer, "Erkennung über Team-ID, leeres Muster passt nie"
+
+
+def _zsh_umgebung(code, name):
+    u = Umgebung(code, name)
+    d = u.daemon()
+    ordner = os.path.join(u.home, "Library", "Logs", "KIAudit-zsh")
+    os.makedirs(ordner)
+    d.zsh.datei = os.path.join(ordner, "befehle.tsv")
+    d.zsh.uid = os.getuid()
+    fremd = os.path.join(u.tmp, "fremd")
+    os.makedirs(fremd)
+    with open(os.path.join(fremd, "befehle.tsv"), "w") as f:
+        f.write("fremd\n")
+    return u, d, ordner, fremd
+
+
+ZSH_ZEILE = "K1\t1794830400.5\t600\t500\t/dev/ttys003\tS\t1\n"
+
+
+def fall_r2_zsh_normal(code):
+    """R2: Transportdatei wird normal übernommen und gelöscht."""
+    u, d, ordner, _ = _zsh_umgebung(code, "r2a")
+    with open(d.zsh.datei, "w") as f:
+        f.write(ZSH_ZEILE)
+    d.zsh.datei_lesen(u.t)
+    ok = d.statistik["zsh"] == 1 and os.listdir(ordner) == []
+    u.weg()
+    return ok, "Zeile gelesen, Datei entfernt"
+
+
+def fall_r2_zsh_symlink(code):
+    """R2: Ordner ist ein Symlink auf einen fremden Ordner -> nicht anfassen, WARNUNG."""
+    u, d, ordner, fremd = _zsh_umgebung(code, "r2b")
+    os.rmdir(ordner)
+    os.symlink(fremd, ordner)
+    d.zsh.datei_lesen(u.t)
+    u.ende()
+    ok = os.path.exists(os.path.join(fremd, "befehle.tsv")) and "Symlink" in u.lesen("WARNUNGEN.log")
+    u.weg()
+    return ok, "fremde Datei unberührt, gewarnt"
+
+
+def fall_r2_zsh_wettlauf(code):
+    """R2: Ordner wird nach der Prüfung durch einen Symlink ersetzt (TOCTOU) -> fremde Datei bleibt."""
+    u, d, ordner, fremd = _zsh_umgebung(code, "r2c")
+    with open(d.zsh.datei, "w") as f:
+        f.write(ZSH_ZEILE)
+    echt_lstat, echt_stat = Z.os.lstat, Z.os.stat
+    weg = os.path.join(u.tmp, "beiseite")
+    getauscht = []
+
+    def tauschen():
+        if not getauscht:
+            getauscht.append(1)
+            os.rename(ordner, weg)
+            os.symlink(fremd, ordner)
+
+    def lstat(p, *a, **k):  # alter Code: Prüfung mit lstat, danach tauschen
+        r = echt_lstat(p, *a, **k)
+        if p == d.zsh.datei:
+            tauschen()
+        return r
+
+    def stat_(p, *a, **k):  # neuer Code: Prüfung über dir_fd, danach tauschen
+        r = echt_stat(p, *a, **k)
+        if k.get("dir_fd") is not None:
+            tauschen()
+        return r
+    Z.os.lstat, Z.os.stat = lstat, stat_
+    try:
+        d.zsh.datei_lesen(u.t)
+    finally:
+        Z.os.lstat, Z.os.stat = echt_lstat, echt_stat
+    ok = getauscht and os.path.exists(os.path.join(fremd, "befehle.tsv")) and d.statistik["zsh"] == 1
+    u.weg()
+    return bool(ok), "Umbenennen und Löschen bleiben im geprüften Ordner"
+
+
+def fall_r3_kennzahlen(code):
+    """R3: Kennzahlen im Rohprotokoll und im Systemprotokoll, HINWEIS bei Rückstau."""
+    u = Umgebung(code, "r3")
+    d = u.daemon()
+    d.kennzahlen_live = lambda: {"rss_max_mb": 42, "cpu_s": 7, "warteschlange": 3}
+    sh = P(700, 1, "/bin/zsh", "com.apple.zsh", rp=700)
+    u.ev(sh, "fork", {"child": P(701, 700, "/bin/ls", rp=700)})
+    u.ev(sh, "fork", {"child": P(702, 700, "/bin/ls", rp=700)}, dt=700)
+    M.rueckstau(d, u.t, M.WARTESCHLANGE - 1)
+    M.rueckstau(d, u.t + 1, M.WARTESCHLANGE - 1)
+    u.ende()
+    roh = u.lesen("roh/2026-11-16.jsonl")
+    sy = u.lesen("system/2026-11-16.log")
+    ok = '"e":"kennzahlen"' in roh and '"rss_max_mb":42' in roh and "Kennzahlen" in sy \
+        and sy.count("Rückstau") == 1
+    u.weg()
+    return ok, "Kennzahlen geschrieben, Rückstau einmal gemeldet"
+
+
+FAELLE += [("R1 Claude Code", fall_r1_claude_code), ("R1 Signatur", fall_r1_signatur),
+           ("R2 zsh normal", fall_r2_zsh_normal), ("R2 zsh Symlink", fall_r2_zsh_symlink),
+           ("R2 zsh Wettlauf", fall_r2_zsh_wettlauf), ("R3 Kennzahlen", fall_r3_kennzahlen)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()

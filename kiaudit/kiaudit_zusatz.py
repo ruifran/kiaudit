@@ -16,6 +16,7 @@ Hilfsfunktionen kommen aus dem Daemon-Modul (einrichten()).
 """
 
 import collections
+import errno
 import gzip
 import hashlib
 import json
@@ -31,6 +32,10 @@ H = None  # Daemon-Modul, gesetzt durch einrichten()
 STUFEN = {"INFO": 0, "HINWEIS": 1, "WARNUNG": 2}
 DATUM_DATEI_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.(log|md)$")
 APP_HAUPT_RE = re.compile(r"\.app/Contents/MacOS/[^/]+$")
+
+
+# Lesen der zsh-Transportdatei relativ zum geöffneten Ordner (2c-2)
+DIR_FD_OK = all(f in os.supports_dir_fd for f in (os.open, os.stat, os.rename, os.unlink))
 
 
 def einrichten(modul):
@@ -337,7 +342,7 @@ class Inventar(object):
     def agent_fuer(self, pid, ppid, exe, args):
         d = self.d
         for p in d.k.server:
-            if any(pr.search(exe) and (ar is None or ar.search(args)) for pr, ar in p["_exec"]):
+            if any(H.exec_passt(mu, exe, args) for mu in p["_exec"]):
                 return p["name"]
         n = d.baum.k.get(pid)
         i = {"pid": pid, "pp": (n.get("sp") if n and n.get("sp") else ppid),
@@ -349,7 +354,7 @@ class Inventar(object):
         if n and n.get("sa"):
             return n["sa"]
         for p in d.k.cli:
-            if any(pr.search(exe) and (ar is None or ar.search(args)) for pr, ar in p["_exec"]):
+            if any(H.exec_passt(mu, exe, args) for mu in p["_exec"]):
                 return p["name"]
         return None
 
@@ -715,42 +720,59 @@ class ZshAbgleich(object):
                 c["rc"] = t[7]
 
     def datei_lesen(self, ts):
-        """Live: Transportdatei des Hooks übernehmen. Sicher gegen Symlinks (Daemon läuft als root)."""
+        """Live: Transportdatei des Hooks übernehmen. Sicher gegen Symlinks (Daemon läuft als root).
+
+        2c-2 (Review): Der Ordner wird einmal ohne Symlink geöffnet und geprüft. Umbenennen, Lesen und Löschen
+        laufen danach relativ zu diesem Ordner (dir_fd). Wird der Ordner zwischendurch durch einen Symlink
+        ersetzt, wirkt das nicht mehr auf fremde Ordner."""
         if not self.aktiv:
             return
+        if not DIR_FD_OK:
+            return self._fehler(ts, "dir_fd", "zsh-Hook: Python ohne dir_fd, Transportdatei nicht gelesen", self.datei)
         ordner = os.path.dirname(self.datei)
+        name = os.path.basename(self.datei)
+        lesen = name + ".lesen"
         try:
-            so = os.lstat(ordner)
+            dfd = os.open(ordner, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+        except OSError as e:
+            if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                self._fehler(ts, "ordner", "zsh-Hook: Ordner ist kein Ordner (Symlink?)", ordner)
+            return
+        try:
+            so = os.fstat(dfd)
             if not stat.S_ISDIR(so.st_mode):
                 return self._fehler(ts, "ordner", "zsh-Hook: Ordner ist kein Ordner (Symlink?)", ordner)
             if self.uid is not None and so.st_uid != self.uid:
                 return self._fehler(ts, "besitz", "zsh-Hook: Ordner gehört nicht dem Benutzer", ordner)
-            st = os.lstat(self.datei)
-        except OSError:
-            return
-        if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
-            if stat.S_ISLNK(st.st_mode):
-                self._fehler(ts, "symlink", "zsh-Hook: Datei ist ein Symlink, nicht gelesen", self.datei)
-            return
-        lesen = self.datei + ".lesen"
-        try:
-            os.rename(self.datei, lesen)
-        except OSError:
-            return
-        time.sleep(0.05)  # ein zsh, das gerade schreibt, ist damit fertig
-        try:
-            fd = os.open(lesen, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-            with os.fdopen(fd, "rb") as f:
-                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                    return
-                daten = f.read(20 * 1024 * 1024)
-        except OSError:
-            return
-        finally:
             try:
-                os.unlink(lesen)
+                st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+            except OSError:
+                return
+            if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
+                if stat.S_ISLNK(st.st_mode):
+                    self._fehler(ts, "symlink", "zsh-Hook: Datei ist ein Symlink, nicht gelesen", self.datei)
+                return
+            try:
+                os.rename(name, lesen, src_dir_fd=dfd, dst_dir_fd=dfd)
+            except OSError:
+                return
+            time.sleep(0.05)  # ein zsh, das gerade schreibt, ist damit fertig
+            daten = b""
+            try:
+                fd = os.open(lesen, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+                             dir_fd=dfd)
+                with os.fdopen(fd, "rb") as f:
+                    if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                        daten = f.read(20 * 1024 * 1024)
             except OSError:
                 pass
+            finally:
+                try:
+                    os.unlink(lesen, dir_fd=dfd)
+                except OSError:
+                    pass
+        finally:
+            os.close(dfd)
         for z in daten.decode("utf-8", "replace").splitlines():
             if z:
                 self.zeile(z)

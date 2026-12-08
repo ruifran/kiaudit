@@ -24,7 +24,7 @@
 == ./hintergrund/verlauf.log
 2026-11-16 23:58:08 | WARNUNG | gemini-cli | CLI | LaunchAgent registriert | ~/Library/LaunchAgents/com.x.agent.plist → ~/proj/run.sh | #106
 == ./system/2026-11-16.log
-2026-11-16 23:58:01 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-1r, Nachspielen von synth.jsonl | 
+2026-11-16 23:58:01 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-2, Nachspielen von synth.jsonl | 
 2026-11-16 23:58:01 | INFO | KIAudit | Daemon | Kein Tagesbericht | keine Agenten-Aktivität seit 2026-11-15 20:00:00 | 
 2026-11-16 23:58:03 | INFO | gemini-cli | CLI | Agent gestartet | node /opt/homebrew/lib/node_modules/@google/gemini-cli/dist/index.js | #7
 2026-11-16 23:58:04 | WARNUNG | gemini-cli | CLI | heikler Pfad: geändert | ~/.zshrc | #8
@@ -37,10 +37,11 @@
 == ./system/2026-11-17.log
 2026-11-17 00:01:00 | HINWEIS | Benutzer | zsh-Hook | zsh ohne KIAudit-Hook gestartet (Hook entfernt oder .zshrc geändert?) | zsh pid 600 | 
 == ./system/2026-11-18.log
+2026-11-18 10:00:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 115, baum 14, luecke_ereignisse 5 | 
 2026-11-18 10:03:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
 == ./terminal/2026-11-16.log
 2026-11-16 23:58:01 | INFO | Benutzer | Terminal | gestartet | -zsh | #1
 2026-11-16 23:58:02 | INFO | Benutzer | Terminal | gestartet | mysql -u root --password=[ENTFERNT] | #3
 2026-11-16 23:58:02 | INFO | Benutzer | Terminal | gestartet | git clone https://nutzer:[ENTFERNT]@github.com/x/y | #5
 == Statistik
-{"gelesen": 115, "behalten": 108}
+{"gelesen": 115, "behalten": 108, "luecke_ereignisse": 5}
