@@ -28,8 +28,16 @@ launchctl bootout "gui/$UID_B/$A_LABEL" 2>/dev/null && ok "Mitteilungsdienst ang
 launchctl bootout "system/$D_LABEL" 2>/dev/null && ok "Daemon angehalten" || true
 rm -f "/Library/LaunchDaemons/$D_LABEL.plist" "/Library/LaunchAgents/$A_LABEL.plist"
 ok "launchd-Dateien entfernt"
+# L7: letzten Hash der Kette aufbewahren, solange die Protokolle bleiben (sonst ist das Ende der Kette
+# nicht mehr belegbar). Er kommt zu den Protokollen nach system/.
+if [[ -f "$ZIEL/zustand.json" && -d "$LOGS/system" ]]; then
+  SICHER="$LOGS/system/zustand-bei-deinstallation-$(date +%Y%m%d-%H%M%S).json"
+  cp -p "$ZIEL/zustand.json" "$SICHER"
+  chown root:admin "$SICHER"; chmod 0640 "$SICHER"
+  ok "letzter Hash gesichert: $SICHER"
+fi
 rm -rf "$ZIEL"
-ok "$ZIEL entfernt (Programme, agenten.conf, Zustand)"
+ok "$ZIEL entfernt (Programme, agenten.conf)"
 
 ZSHRC="$HOME_B/.zshrc"
 if [[ -f $ZSHRC ]] && grep -qF 'KIAudit/kiaudit.zsh' "$ZSHRC"; then

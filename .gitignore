@@ -1,4 +1,26 @@
-.DS_Store
+# Python
 __pycache__/
+*.py[cod]
+
+# macOS
+.DS_Store
+._*
+
+# Build des Startprogramms
+kiaudit/kiaudit-starter
+
+# Testausgaben und Arbeitsdateien
+/tmp/
+*.lesen
+*.tmp
+
+# Echte eslogger-Aufnahmen nie einchecken (enthalten Daten des ganzen Rechners).
+# Nur gekürzte, anonymisierte Dateien unter tests/aufnahmen/*.jsonl.gz gehören ins Repository.
 *.jsonl
-testaufnahmen/
+
+# Protokolle und Zustände einer echten Installation
+zustand.json
+zusatz.json
+inventar.json
+stand.json
+befehle.tsv

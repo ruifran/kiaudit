@@ -1,0 +1,186 @@
+es1: 115
+zsh1: 17
+es2: 5
+== Lauf 1
+{"gelesen": 115, "behalten": 54, "zsh": 17}
+== Lauf 2 (Neustart)
+{"gelesen": 5}
+
+== Dateien
+./agenten/claude-desktop/2026-07-01.log
+./agenten/claude-desktop/2026-11-16.log
+./hintergrund/AKTUELL.md
+./hintergrund/verlauf.log
+./inventar.json
+./roh/2026-11-16.jsonl
+./system/2026-07-01.log
+./system/2026-11-16.log
+./tagesbericht/2026-11-16.md
+./terminal/2026-11-16.log
+./zusatz.json
+./zustand.json
+
+== terminal/2026-11-16.log
+2026-11-16 17:00:10 | INFO | Benutzer | zsh-Hook | eingegeben (Exit 0, 0.3 s, ES: 1 Programm (ls)) | ls -la | zsh 600/1 #1012
+2026-11-16 17:00:20 | INFO | Benutzer | zsh-Hook | eingegeben (Exit 0, 0.0 s, ES: keine (builtin)) | cd ~/proj | zsh 600/2
+2026-11-16 17:00:00 | INFO | Benutzer | Terminal | gestartet | -zsh | #1010
+2026-11-16 17:00:30 | INFO | Benutzer | zsh-Hook | eingegeben (Exit 1, 5.0 s, ES: 1 Programm (mysql)) | mysql -u root --password=[ENTFERNT] | zsh 600/3 #1014
+2026-11-16 17:00:40 | HINWEIS | Benutzer | zsh-Hook | eingegeben (Exit 0, 0.2 s, kein Programmstart im ES-Strom) | /usr/local/bin/tool --x | zsh 600/4
+2026-11-16 17:00:50 | INFO | Benutzer | zsh-Hook | eingegeben (Exit 0, 6.0 s, ES: 31 Programme (make, cc)) | make | zsh 600/5 #1016–1076
+2026-11-16 17:01:00 | INFO | Benutzer | zsh-Hook | eingegeben (Exit 0, 0.0 s, ES: keine (builtin)) | printf 'a	b'\necho x | zsh 600/6
+2026-11-16 17:01:10 | INFO | Benutzer | zsh-Hook | eingegeben (Exit 0, 100.0 s, ES: 1 Programm (sleep)) | sleep 100 | zsh 600/7 #1078
+2026-11-16 17:03:10 | HINWEIS | Benutzer/claude-desktop? | zsh-Hook, Computer Use? | eingegeben (Exit 0, 0.5 s, ES: 1 Programm (open)) | open -a Notes | zsh 600/8 #1082
+2026-11-16 17:06:00 | INFO | Benutzer | Terminal | gestartet | -zsh | #1085
+2026-11-16 17:07:00 | INFO | Benutzer | Terminal | gestartet (ohne eingegebenen Befehl) | git status --porcelain | #1087
+2026-11-16 17:07:01 | INFO | Benutzer | Terminal | gestartet (ohne eingegebenen Befehl) | git status --porcelain | #1089
+2026-11-16 17:07:02 | INFO | Benutzer | Terminal | gestartet (ohne eingegebenen Befehl) | git status --porcelain | #1091
+2026-11-16 17:07:03 | INFO | Benutzer | Terminal | gestartet (ohne eingegebenen Befehl) | git status --porcelain | #1093
+2026-11-16 17:07:04 | INFO | Benutzer | Terminal | gestartet (ohne eingegebenen Befehl) | git status --porcelain | #1095
+2026-11-16 17:07:05 | INFO | Benutzer | Terminal | gestartet (ohne eingegebenen Befehl) | git status --porcelain | #1097
+
+== system/2026-11-16.log
+2026-11-16 07:00:01 | INFO | KIAudit | Daemon | Aufbewahrung: 1 Rohdateien (älter als 2026-08-18), 2 lesbare Dateien (älter als 2025-11-16), 0 Zeilen verlauf.log gelöscht |  | 
+2026-11-16 17:03:00 | HINWEIS | claude-desktop | Computer Use | Computer Use aktiv | Signal: app-cu-helper läuft | 
+2026-11-16 17:06:00 | INFO | claude-desktop | Computer Use | Computer-Use-Fenster beendet | claude-desktop | 
+2026-11-16 17:07:00 | HINWEIS | Benutzer | zsh-Hook | zsh ohne KIAudit-Hook gestartet (Hook entfernt oder .zshrc geändert?) | zsh pid 650 | 
+2026-11-16 17:07:04 | HINWEIS | Benutzer | zsh-Hook | zsh-Hook meldet keine Befehle mehr, Programme laufen aber | zsh pid 600 (/dev/ttys003) | 
+2026-11-16 20:01:00 | INFO | KIAudit | Daemon | Tagesbericht erstellt | claude-desktop: 4 Dateien, 1 Programm; 0 Warnungen | tagesbericht/2026-11-16.md
+2026-11-16 20:05:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
+2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-1r, Nachspielen von es2.jsonl | 
+2026-11-16 20:36:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
+
+== hintergrund/verlauf.log
+2026-11-16 18:00:00 | INFO | KIAudit | Inventar | Ausgangslage aufgenommen | 2 Hintergrundprozesse, 1 Agenten-Prozesse, 2 Ports, 0 launchd-Dateien | 
+2026-11-16 18:15:00 | HINWEIS | claude-desktop | Inventar | Agenten-Prozess läuft abgekoppelt weiter | /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/mcp/server.py --port 8765 (Starter: disclaimer (pid 800)) | 
+2026-11-16 18:15:00 | INFO | Benutzer | Inventar | Hintergrundprozess beendet | /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/bot.py --token=[ENTFERNT] | 
+2026-11-16 18:15:00 | HINWEIS | claude-desktop | Inventar | Port offen (alle Schnittstellen) | TCP *:8765 /usr/bin/python3 (Starter: disclaimer (pid 800)) | 
+2026-11-16 20:30:00 | HINWEIS | unbekannt | Inventar | launchd-Datei neu | ~/Library/LaunchAgents/com.beispiel.agent.plist (com.beispiel.agent → /Users/user/run.sh) | 
+2026-11-16 20:30:00 | HINWEIS | claude-code | Inventar | Konfiguration geändert | ~/.claude.json (mcpServers neu: web) | 
+
+== hintergrund/AKTUELL.md
+# KIAudit: Hintergrund, aktueller Stand
+
+Stand: 2026-11-16 20:30:00. Nächste Aufnahme in 15 Min. Änderungen stehen in verlauf.log.
+
+
+## Abgekoppelte Hintergrundprozesse (2)
+
+
+| Agent | Programm | Befehl | Starter | PID | läuft seit |
+|---|---|---|---|---|---|
+| claude-desktop | /usr/bin/python3 | /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/mcp/server.py --port 8765 | disclaimer (pid 800) (frühere Aufnahme) | 801 | 30 Min. |
+| ollama | /Applications/Ollama.app/Contents/Resources/ollama | /Applications/Ollama.app/Contents/Resources/ollama serve | launchd (com.ollama.ollama) | 1100 | 2 T 0 h |
+
+## Prozesse von Agenten (ohne App-Helfer) (0)
+
+
+Keine.
+
+
+## Lauschende Ports (3)
+
+
+| Agent | Protokoll | Adresse | erreichbar | Programm | Starter | PID |
+|---|---|---|---|---|---|---|
+| claude-desktop | TCP | *:8765 | alle Schnittstellen | /usr/bin/python3 | disclaimer (pid 800) (frühere Aufnahme) | 801 |
+| ollama | TCP | 127.0.0.1:11434 | nur lokal | /Applications/Ollama.app/Contents/Resources/ollama | launchd (com.ollama.ollama) | 1100 |
+|  | TCP | *:7000 | alle Schnittstellen | /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter | System | 700 |
+
+## LaunchAgents und LaunchDaemons (ohne /System) (1)
+
+
+| Ordner | Datei | Label | Programm | geändert |  |
+|---|---|---|---|---|---|
+| ~/Library/LaunchAgents/ | com.beispiel.agent.plist | com.beispiel.agent | /Users/user/run.sh | 2026-11-16 19:00 |  |
+
+## Agenten-Konfiguration (14)
+
+
+| Agent | Pfad | Inhalt | Grösse | zuletzt geändert | neueste Datei |
+|---|---|---|---|---|---|
+| github-copilot | /Applications/GitHub Copilot.app/ | fehlt |  |  |  |
+| claude-code | ~/.claude.json | mcpServers: dateien, web | 0.1 KB | 2026-11-16 19:00 |  |
+| claude-code | ~/.claude/ | 1 Dateien | 0.0 MB | 2026-11-16 12:00 | ~/.claude/settings.json |
+| claude-code | ~/.claude/settings.json | sha 8936f938ccc2 | 0.0 KB | 2026-11-16 12:00 |  |
+| codex | ~/.codex/ | fehlt |  |  |  |
+| codex | ~/.codex/config.toml | fehlt |  |  |  |
+| copilot-cli | ~/.copilot/ | fehlt |  |  |  |
+| copilot-cli | ~/.copilot/mcp-config.json | fehlt |  |  |  |
+| gemini-cli | ~/.gemini/ | fehlt |  |  |  |
+| gemini-cli | ~/.gemini/settings.json | fehlt |  |  |  |
+| github-copilot | ~/.github-copilot-cli/ | fehlt |  |  |  |
+| ollama | ~/.ollama/ | fehlt |  |  |  |
+| claude-desktop | ~/Library/Application Support/Claude/Claude Extensions/ | fehlt |  |  |  |
+| claude-desktop | ~/Library/Application Support/Claude/claude_desktop_config.json | mcpServers: keine | 0.0 KB | 2026-11-16 12:00 |  |
+
+## Geöffnete Apps (1)
+
+Claude
+
+
+== tagesbericht
+# KIAudit Tagesbericht 16.11.2026
+
+Zeitraum: 15.11.2026 20:00 bis 16.11.2026 20:00
+
+Kurz: claude-desktop: 4 Dateien, 1 Programm; 0 Warnungen
+
+## Agenten
+
+**claude-desktop**: 5 Zeilen (0 WARNUNG, 1 HINWEIS)
+- Dateien: angelegt 2, geändert 1, gelöscht 1
+- Programmstarts: 1
+- Computer Use: 1 Fenster
+- Einzelheiten: agenten/claude-desktop/
+
+## Warnungen (0)
+
+Keine.
+
+## Hinweise (5)
+
+- 16.11. 17:03 claude-desktop, Computer Use: Computer Use aktiv Signal: app-cu-helper läuft
+- 16.11. 17:07 Benutzer, zsh-Hook: zsh ohne KIAudit-Hook gestartet (Hook entfernt oder .zshrc geändert?) zsh pid 650
+- 16.11. 17:07 Benutzer, zsh-Hook: zsh-Hook meldet keine Befehle mehr, Programme laufen aber zsh pid 600 (/dev/ttys003)
+- 16.11. 18:15 claude-desktop, Inventar: Agenten-Prozess läuft abgekoppelt weiter /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/mcp/server.py --port 8765 (Starter: disclaimer (pid 800))
+- 16.11. 18:15 claude-desktop, Inventar: Port offen (alle Schnittstellen) TCP *:8765 /usr/bin/python3 (Starter: disclaimer (pid 800))
+
+## Terminal
+
+- eingegebene Befehle (zsh-Hook): 8
+- Programmstarts ohne Hook-Eintrag: 8
+- Abweichungen und Computer Use: 2
+  - 17:00 eingegeben (Exit 0, 0.2 s, kein Programmstart im ES-Strom): /usr/local/bin/tool --x
+  - 17:03 eingegeben (Exit 0, 0.5 s, ES: 1 Programm (open)): open -a Notes
+
+## Hintergrund-Inventar (4 Änderungen)
+
+- 16.11. 18:00 KIAudit Ausgangslage aufgenommen: 2 Hintergrundprozesse, 1 Agenten-Prozesse, 2 Ports, 0 launchd-Dateien
+- 16.11. 18:15 claude-desktop Agenten-Prozess läuft abgekoppelt weiter: /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/mcp/server.py --port 8765 (Starter: disclaimer (pid 800))
+- 16.11. 18:15 Benutzer Hintergrundprozess beendet: /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/bot.py --token=[ENTFERNT]
+- 16.11. 18:15 claude-desktop Port offen (alle Schnittstellen): TCP *:8765 /usr/bin/python3 (Starter: disclaimer (pid 800))
+
+## KIAudit selbst
+
+- 16.11. 07:00 Aufbewahrung: 1 Rohdateien (älter als 2026-08-18), 2 lesbare Dateien (älter als 2025-11-16), 0 Zeilen verlauf.log gelöscht 
+
+== Prüfung Hash-Kette
+INFO Kette beginnt bei 2026-11-16.jsonl; ältere Dateien bis 2026-07-01.jsonl.gz gemäss Aufbewahrung gelöscht (festgehalten in 2026-11-16.jsonl)
+INFO 2026-11-16.jsonl:4 Aufbewahrung: 2026-07-01.jsonl.gz gelöscht
+HINWEIS 2026-11-16.jsonl:6 599 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:67 12 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:69 22 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:72 10 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:73 20 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:80 40 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:81 30 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:84 30 Min. ohne Ereignis mit Zeitstempel
+HINWEIS 2026-11-16.jsonl:90 14 Min. ohne Ereignis mit Zeitstempel
+1 Dateien, 98 Zeilen, 1 Starts, 2 Stopps, letzter Hash …
+Kette intakt.
+== Passwort/Token im Klartext?
+nein
+== zsh-Rohzeilen
+{"a":"Benutzer","cmd":"ls -la","cwd":"/tmp/kiaudit-2b-test/home/user","dauer":0.3,"e":"zsh","es":1,"nr":"1","rc":"0","s0":1012,"s1":1012,"sh":600,"t":"2026-11-16T16:00:10Z","tty":"/dev/ttys003","typ":"extern","h":"…"}
+{"a":"Benutzer","cmd":"cd ~/proj","cwd":"/tmp/kiaudit-2b-test/home/user","dauer":0.01,"e":"zsh","es":0,"nr":"2","rc":"0","sh":600,"t":"2026-11-16T16:00:20Z","tty":"/dev/ttys003","typ":"builtin","h":"…"}
+{"a":"Benutzer","cmd":"mysql -u root --password=[ENTFERNT]","cwd":"/tmp/kiaudit-2b-test/home/user/proj","dauer":5.0,"e":"zsh","es":1,"nr":"3","rc":"1","s0":1014,"s1":1014,"sh":600,"t":"2026-11-16T16:00:30Z","tty":"/dev/ttys003","typ":"extern","h":"…"}

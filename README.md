@@ -1,55 +1,133 @@
 # KIAudit
 
-Automatisches, manipulationsgeschütztes Protokoll aller KI-Agenten auf dem Mac. Es hält fest, welche Dateien, Befehle und Netzwerkverbindungen Claude und andere Agenten auslösen, sodass man nachträglich prüfen kann, was sie verändert haben.
+**A local audit log of what AI agents do on a Mac.**
 
-## Auf einen Blick
+[Deutsch: LIESMICH.md](LIESMICH.md)
 
-| | |
+KIAudit records what AI agents such as Claude Desktop, Claude Code, Gemini CLI or Codex do on macOS: which files
+they create, change or delete, which programs they start, which background items they register, and when their own
+configuration changes (for example a new MCP server). It also keeps an inventory of background processes and
+listening ports, and logs every command typed in the terminal. Warnings appear as macOS notifications, and a daily
+report summarises the day.
+
+It is built on Apple's Endpoint Security framework via `/usr/bin/eslogger`, runs as a root LaunchDaemon, uses
+only the Python 3.9 standard library that ships with macOS, and never opens a network connection.
+
+> **Status: experimental.** KIAudit has been tested by replaying real `eslogger` recordings and synthetic events
+> (see [Tests](#tests)). It has **not yet been run continuously** on a real Mac. Expect rough edges. Read the code
+> before you install anything that runs as root.
+
+Code, comments and log output are in German. The documentation in `docs/` is in German as well.
+
+## What it does
+
+| Area | What is logged |
 |---|---|
-| **Zweck** | Nachvollziehen, was KI-Agenten auf dem eigenen Mac tun |
-| **Status** | **Auf Eis seit 16.11.2026.** Code fertig (Version 2b-1), getestet und auditiert, aber **nicht installiert** |
-| **Plattform** | macOS (Apple Silicon) |
-| **Technik** | Python-Daemon auf Basis von `eslogger` (Endpoint Security von macOS), kleiner C-Starter, LaunchDaemon, Mitteilungen über `terminal-notifier` |
-| **Letzter Stand** | 16.11.2026 |
+| Files | Creates, changes, renames and deletes by an agent, including its child processes. Atomic writes (temp file + rename) become one line. |
+| Programs | Programs started by an agent or under a terminal app, with secrets in arguments replaced by `[ENTFERNT]`. |
+| Terminal | Every typed command (zsh hook), matched against the program starts seen by Endpoint Security. Mismatches are flagged. |
+| Background | Every 15 minutes: detached processes, agent processes (e.g. MCP servers), listening ports, LaunchAgents/Daemons, agent configuration. Changes go to a history log. |
+| Sensitive paths | Writes to shell startup files, `~/.ssh`, `~/.aws`, LaunchAgents, `/opt/homebrew/` and similar. |
+| Computer use | While Claude's computer-use helper runs, actions of GUI apps are marked as "user or agent via computer use". |
+| Warnings | Mass changes or deletions, writes to sensitive paths, gaps in the event stream, an agent registering a background item, a possibly new AI agent, KIAudit being switched off. |
 
-## Wie es funktioniert
+Every log line has the same format:
 
-- Ein LaunchDaemon startet `kiaudit_daemon.py` mit Root-Rechten.
-- Der Daemon liest die Ereignisse von `eslogger` und ordnet sie über `agenten.conf` den bekannten Agenten zu.
-- Er schreibt sie in ein Protokoll, das die Benutzer*in lesen, aber nicht verändern kann.
-- `kiaudit_pruefen.py` prüft das Protokoll auf Lücken und Manipulation.
-- `kiaudit_mitteilung.py` meldet Auffälliges als macOS-Mitteilung.
+```
+Time | Level | Agent | Source | Action | Target | ID
+2026-11-16 12:07:37 | INFO | claude-desktop | Browser-Download | heruntergeladen | ~/Downloads/Hello-World-master.zip | #13163
+```
 
-## Versionen
+A raw log (`roh/*.jsonl`) holds a SHA-256 hash chain so that later edits can be detected with `kiaudit_pruefen.py`.
 
-| Version | Commit | Inhalt |
-|---|---|---|
-| 2a | `b949c51` | Erste lauffähige Architektur (Daemon, Starter, Prüfung) |
-| 2b-1 | `021a416` | Aktueller Stand: Mitteilungen, Zusatzmodul, Installer und Deinstaller, erweiterte Tests |
+## How it works
 
-## Wiedereinstieg
+```
+launchd ─▶ kiaudit-starter (C, the only binary with Full Disk Access)
+              └─▶ /usr/bin/python3 kiaudit_daemon.py
+                     ├─▶ /usr/bin/eslogger  (Endpoint Security events as JSON)
+                     ├─ process tree in memory, attribution to agent profiles
+                     ├─ inventory thread (ps, lsof, launchctl) every 15 min
+                     └─▶ /Library/Logs/KIAudit/  (root-owned, readable by admin group)
 
-1. Prüfen, ob sich macOS, Claude.app oder `/usr/bin/python3` seit November 2026 geändert haben. Bei grösseren Updates eine kurze `eslogger`-Aufnahme wiederholen.
-2. Audit-Befunde beheben: H1–H3, M1–M4, M6, L1–L4, L7.
-3. Erst danach installieren: `sudo kiaudit/installieren.sh`. Rückgängig mit `deinstallieren.sh`.
+LaunchAgent (runs as the user) ─▶ kiaudit_mitteilung.py ─▶ terminal-notifier
+zsh hook (root-owned file, sourced from ~/.zshrc) ─▶ ~/Library/Logs/KIAudit-zsh/
+```
 
-## Nicht in diesem Repo
+Each event is attributed in this order: the process itself matches an agent profile, its *responsible process*
+matches (this is how writes from Claude's Linux VM are recognised), an ancestor in the process tree is an agent,
+otherwise "user". Agent profiles live in `kiaudit/agenten.conf`; adding an agent means adding a JSON entry.
 
-- `eslogger`-Testaufnahmen. Sie enthalten Systemdaten des Macs und liegen lokal im Ordner `KIAudit-Archiv`.
-- Befundtexte und Umgebungsnotizen aus Phase 1.
-- Planung, Audit-Befunde und Bauplan. Sie liegen im claude.ai-Projekt «Claude-Protokoll Mac».
+Details: [docs/architektur.md](docs/architektur.md) (architecture), [docs/messungen.md](docs/messungen.md)
+(measurements that the design is based on), [docs/audit.md](docs/audit.md) (pre-installation audit and fixes).
 
-## Platzhalter
+## Requirements
 
-Benutzerpfade sind durch `/Users/benutzer` ersetzt. Das Token `ghp_ABCD…` im Test ist erfunden und gehört zum Test.
+- macOS 13 or later (`eslogger`), tested on macOS 27
+- `/usr/bin/python3` (Xcode or Command Line Tools), `clang` and `codesign` to build the small starter binary
+- An admin account to run the installer with `sudo`
+- Optional: [`terminal-notifier`](https://github.com/julienXX/terminal-notifier) for clickable notifications
 
-## Dateien
+## Install
 
-| Pfad | Inhalt |
-|---|---|
-| `kiaudit/kiaudit_daemon.py` | Hauptprogramm |
-| `kiaudit/kiaudit_zusatz.py` | Zusatzauswertungen |
-| `kiaudit/agenten.conf` | Welche Prozesse als welcher Agent gelten |
-| `kiaudit/installieren.sh`, `deinstallieren.sh` | Installation |
-| `kiaudit/test_*.py`, `test_2b.sh` | Tests (die Regressionstests brauchen die lokalen Aufnahmen) |
-| `VERSIONEN.md` | Versionsverlauf |
+KIAudit runs as root. Install it only from a folder that no AI agent can write to, and verify the files first.
+
+1. Clone the repository into a folder that is **not** shared with any agent:
+   ```sh
+   git clone https://github.com/ruifran/kiaudit.git
+   cd kiaudit/kiaudit
+   ```
+2. Check the files and compare the checksum of the checksum file with the value below:
+   ```sh
+   shasum -a 256 -c PRUEFSUMMEN.sha256
+   shasum -a 256 PRUEFSUMMEN.sha256
+   ```
+   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-1r:
+   `3c3680dd0a62b3d709e857aab4407794835c0eaadaa8a341a6ee7a72b9653a2a`
+3. Dry run, changes nothing:
+   ```sh
+   sudo bash installieren.sh --nur-pruefen
+   ```
+4. Install. The script copies all files into a root-owned folder, verifies them there and installs only from that
+   copy. Every step is explained and waits for Enter:
+   ```sh
+   sudo bash installieren.sh --pruefsumme <value from step 2>
+   ```
+5. Grant Full Disk Access to `kiaudit-starter` when the installer asks (System Settings → Privacy & Security).
+
+Uninstall with `sudo bash deinstallieren.sh`. It asks whether to keep the logs.
+
+## Tests
+
+All tests run without root on macOS or Linux with Python 3.7 or later:
+
+```sh
+bash tests/alle_tests.sh
+```
+
+- Three real `eslogger` recordings, reduced and anonymised (`tests/aufnahmen/`), are replayed and compared with
+  reference output (`tests/erwartet/`). The reduced recordings produce exactly the same logs as the originals.
+- Synthetic core cases, the 2b features (zsh matching, inventory, daily report, retention), and one case per audit
+  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1).
+
+The installer and the starter binary can only be tested on a real Mac.
+
+## Limitations
+
+- What Claude runs inside its Linux VM (commands, network) is invisible to macOS. Only file changes in shared
+  folders are visible.
+- Computer use can only be attributed by time window, because the controlled app writes the file itself.
+- CLI agents are recognised by program name and arguments. A renamed binary counts as "user".
+- Any process running as the user can read the logs (admin group) and tamper with the zsh hook.
+- The hash chain detects changes but does not prevent them: whoever has root can recompute it. Protection relies on
+  agents not having root.
+- KIAudit only observes and warns. It does not block or undo anything.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
+## License
+
+[GNU General Public License v3.0](LICENSE). You may use, study, change and share KIAudit; modified versions that
+you distribute must be released under the same license.

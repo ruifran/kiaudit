@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Erzeugt künstliche eslogger-Ereignisse für Fälle, die in den echten Aufnahmen fehlen."""
 import json, sys
-H = "/Users/benutzer"
+H = "/Users/user"
 seq = [0]
 out = []
 
@@ -27,7 +27,7 @@ ev(T % 2, zsh, "fork", {"child": my})
 ev(T % 2, my, "exec", {"target": my, "args": ["mysql", "-u", "root", "--password=geheim123"], "cwd": f(H)})
 gh = P(602, 600, "/usr/bin/git", rp=500)
 ev(T % 2, zsh, "fork", {"child": gh})
-ev(T % 2, gh, "exec", {"target": gh, "args": ["git", "clone", "https://benutzer:ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345@github.com/x/y"]})
+ev(T % 2, gh, "exec", {"target": gh, "args": ["git", "clone", "https://nutzer:ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345@github.com/x/y"]})
 node = P(700, 600, "/opt/homebrew/bin/node", rp=500)
 ev(T % 3, zsh, "fork", {"child": node})
 ev(T % 3, node, "exec", {"target": node, "args": ["node", "/opt/homebrew/lib/node_modules/@google/gemini-cli/dist/index.js"], "cwd": f(H + "/proj")})

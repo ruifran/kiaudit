@@ -45,14 +45,14 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2b-1"
+VERSION = "2c-1r"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
 STD_KONFIG = "/Library/Application Support/KIAudit/agenten.conf"
 STD_LOGS = "/Library/Logs/KIAudit"
 STD_ZUSTAND = "/Library/Application Support/KIAudit/zustand.json"
-GRUPPE_ADMIN = 80  # Gruppe admin: Benutzer*in kann lesen, nicht schreiben
+GRUPPE_ADMIN = 80  # Gruppe admin: der Benutzer kann lesen, nicht schreiben
 
 ES_EREIGNISSE = [
     "create", "rename", "unlink", "close", "clone", "copyfile", "link", "truncate",
@@ -61,9 +61,13 @@ ES_EREIGNISSE = [
 ]
 DATEI_EREIGNISSE = {"create", "rename", "unlink", "close", "clone", "copyfile", "link", "truncate"}
 
-SEQ_RE = re.compile(rb'"global_seq_num":(\d+)')
+# M6: auch mit Leerzeichen um den Doppelpunkt (Formatänderung von eslogger)
+SEQ_RE = re.compile(rb'"global_seq_num"\s*:\s*(\d+)')
+OHNE_SEQ_GRENZE = 100  # M6: so viele Ereignisse ohne global_seq_num in Folge -> WARNUNG
+FEHLER_PRO_STUNDE = 5  # M3: höchstens so viele «Interner Fehler»-Warnungen pro Stunde
 ROH_NAME_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?$")
 STUFEN = {"INFO": 0, "HINWEIS": 1, "WARNUNG": 2}
+LAUNCHCTL_STOPP_RE = re.compile(r"\b(bootout|unload|disable|remove|kill|stop)\b")
 
 BTM_TYP = {0: "Benutzerobjekt", 1: "App", 2: "Anmeldeobjekt", 3: "LaunchAgent", 4: "LaunchDaemon"}
 
@@ -177,6 +181,8 @@ class Konfig(object):
             p["signing_ids"] = set(a.get("signing_ids", []))
             p["team_ids"] = set(a.get("team_ids", []))
             p["eigenbetrieb_pfade"] = tuple(x(q) for q in a.get("eigenbetrieb_pfade", []))
+            # H3: Pfade innerhalb des Eigenbetriebs, die trotzdem gemeldet werden (MCP-Konfiguration, Erweiterungen)
+            p["beobachten_pfade"] = tuple(x(q) for q in a.get("beobachten_pfade", []))
             wege = []
             for w in a.get("schreibwege", []):
                 w2 = dict(w)
@@ -262,16 +268,20 @@ class Konfig(object):
                 return True
         return False
 
-    def ist_heikel(self, pfad):
+    def heikel_bereich(self, pfad):
+        """Eintrag aus heikle_pfade, unter den der Pfad fällt, sonst None."""
         if not pfad:
-            return False
+            return None
         for h in self.heikel:
             if h.endswith("/"):
                 if pfad.startswith(h) or pfad + "/" == h:
-                    return True
+                    return h
             elif pfad == h:
-                return True
-        return False
+                return h
+        return None
+
+    def ist_heikel(self, pfad):
+        return self.heikel_bereich(pfad) is not None
 
     def ist_tmp(self, pfad):
         return any(r.search(pfad) for r in self.tmp_allgemein)
@@ -396,30 +406,70 @@ class Roh(object):
             return []
         return sorted(n for n in namen if ROH_NAME_RE.match(n))
 
+    def _zeilen_lesen(self, name):
+        """Alle Zeilen einer Rohdatei als bytes (gz oder offen)."""
+        pfad = os.path.join(self.ordner, name)
+        if name.endswith(".gz"):
+            with gzip.open(pfad, "rb") as f:
+                return f.read().split(b"\n")
+        with open(pfad, "rb") as f:
+            return f.read().split(b"\n")
+
     def _letzten_hash_laden(self):
         dateien = self._dateien()
-        letzter = None
+        hashes = []      # Hashes der letzten Datei, in Reihenfolge
+        halb = None      # M4: unvollständige letzte Zeile (Absturz, Stromausfall)
         if dateien:
-            pfad = os.path.join(self.ordner, dateien[-1])
             try:
-                if pfad.endswith(".gz"):
-                    with gzip.open(pfad, "rt", encoding="utf-8") as f:
-                        for zeile in f:
-                            if zeile.strip():
-                                letzter = zeile
-                else:
-                    letzter = letzte_zeile(pfad)
+                zeilen = self._zeilen_lesen(dateien[-1])
             except Exception as e:
+                zeilen = []
                 self.meldungen.append(("WARNUNG", "Rohprotokoll nicht lesbar: %s (%s)" % (dateien[-1], e)))
-        if letzter:
-            try:
-                self.h = json.loads(letzter)["h"]
-            except Exception:
-                self.meldungen.append(("WARNUNG", "Letzte Rohzeile ohne gültigen Hash in %s" % dateien[-1]))
+            # nach split steht am Ende b"" wenn die Datei mit \n endet; sonst ist das letzte Stück halb geschrieben
+            if zeilen and zeilen[-1].strip():
+                halb = zeilen[-1]
+            for z in zeilen[:-1] if halb is not None else zeilen:
+                if not z.strip():
+                    continue
+                try:
+                    hashes.append(json.loads(z.decode("utf-8"))["h"])
+                except Exception:
+                    pass
+            if halb is not None:
+                try:
+                    hashes.append(json.loads(halb.decode("utf-8"))["h"])
+                    halb = None  # vollständige Zeile, nur der Zeilenumbruch fehlt
+                    self._abschliessen(dateien[-1], None)
+                except Exception:
+                    pass
+        if hashes:
+            self.h = hashes[-1]
+        if halb is not None and not dateien[-1].endswith(".gz"):
+            self._abschliessen(dateien[-1], halb)
+            self.meldungen.append(("HINWEIS", "Letzte Rohzeile in %s war unvollständig (%d Bytes, Daemon "
+                                   "unsauber beendet?). Als «abbruch» vermerkt, Kette läuft weiter."
+                                   % (dateien[-1], len(halb))))
         z = lade_json(self.zustand_pfad)
         if z.get("h") and z["h"] != self.h:
-            self.meldungen.append(("WARNUNG", "Hash im Zustand (%s…) passt nicht zur letzten Rohzeile (%s…). "
-                                   "Rohprotokoll verändert oder Zustand veraltet." % (z["h"][:12], self.h[:12])))
+            if z["h"] in hashes:
+                # M4: Zustand wird nur jede Minute gesichert. Liegt er weiter vorne in derselben Kette,
+                # wurde der Daemon nicht sauber beendet; das Protokoll ist nicht verändert.
+                hinter = len(hashes) - 1 - hashes.index(z["h"])
+                self.meldungen.append(("HINWEIS", "Daemon wurde nicht sauber beendet (Absturz, Stromausfall?): "
+                                       "%d Rohzeilen nach dem letzten gesicherten Zustand, Kette intakt." % hinter))
+            else:
+                self.meldungen.append(("WARNUNG", "Hash im Zustand (%s…) fehlt in der letzten Rohdatei (%s…). "
+                                       "Rohprotokoll verändert oder Zustand veraltet." % (z["h"][:12], self.h[:12])))
+
+    def _abschliessen(self, name, halb):
+        """M4: Zeilenumbruch ergänzen und (bei halber Zeile) einen Eintrag «abbruch» anhängen."""
+        pfad = os.path.join(self.ordner, name)
+        with open(pfad, "a", encoding="utf-8") as f:
+            f.write("\n")
+            if halb is not None:
+                rec = {"e": "abbruch", "bytes": len(halb), "sha": hashlib.sha256(halb).hexdigest(),
+                       "t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "v": VERSION}
+                f.write(self._zeile(rec))
 
     def _wechsel(self, datum):
         if self.f:
@@ -461,10 +511,13 @@ class Roh(object):
         t = time.mktime(time.strptime(self.datum + " 12:00", "%Y-%m-%d %H:%M")) - 86400
         return time.strftime("%Y-%m-%d", time.localtime(t))
 
-    def _schreibe_roh(self, rec):
+    def _zeile(self, rec):
         rumpf = json.dumps(rec, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         self.h = hashlib.sha256((self.h + rumpf).encode("utf-8")).hexdigest()
-        zeile = rumpf[:-1] + ',"h":"' + self.h + '"}\n'
+        return rumpf[:-1] + ',"h":"' + self.h + '"}\n'
+
+    def _schreibe_roh(self, rec):
+        zeile = self._zeile(rec)
         self.f.write(zeile)
         self.bytes_heute += len(zeile.encode("utf-8"))
 
@@ -794,6 +847,9 @@ class Daemon(object):
         self.les = Lesbar(logs, konf, live)
         self.eigene_pids = set()
         self.letzte_seq = None
+        self.ohne_seq = 0                              # M6: Ereignisse ohne global_seq_num in Folge
+        self.fehler_stunde = None                      # M3: Begrenzung «Interner Fehler»
+        self.fehler_n = 0
         self.jetzt = time.time()
         self.agent_pfade = collections.OrderedDict()   # Pfad -> Agent (zuletzt von Agent geschrieben)
         self.gemeldet = set()                          # (datum, art, schlüssel)
@@ -966,10 +1022,35 @@ class Daemon(object):
         self.gemeldet.add(k)
         return True
 
+    def interner_fehler(self, ts, e):
+        """M3: höchstens FEHLER_PRO_STUNDE Warnungen pro Stunde, der Rest wird gezählt."""
+        stunde = int(ts // 3600)
+        if stunde != self.fehler_stunde:
+            if self.fehler_n > FEHLER_PRO_STUNDE:
+                self.meldung(ts, "WARNUNG", "Interner Fehler: %d weitere in der letzten Stunde unterdrückt"
+                             % (self.fehler_n - FEHLER_PRO_STUNDE))
+            self.fehler_stunde = stunde
+            self.fehler_n = 0
+        self.fehler_n += 1
+        self.statistik["interne_fehler"] += 1
+        if self.fehler_n <= FEHLER_PRO_STUNDE:
+            text = "Interner Fehler: %r" % (e,)
+            if self.fehler_n == FEHLER_PRO_STUNDE:
+                text += " (weitere in dieser Stunde nur gezählt)"
+            self.les.system(ts, "WARNUNG", text)
+
     # ---------- Sequenzprüfung ----------
     def seq_pruefen(self, seq, ts):
         if seq is None:
+            # M6: ohne Sequenznummer verstummt die Lückenprüfung, das soll auffallen
+            self.ohne_seq += 1
+            if self.ohne_seq == OHNE_SEQ_GRENZE:
+                self.meldung(ts, "WARNUNG", "Lückenprüfung ausgesetzt: %d Ereignisse ohne global_seq_num "
+                             "(Format von eslogger geändert?)" % OHNE_SEQ_GRENZE)
             return
+        if self.ohne_seq >= OHNE_SEQ_GRENZE:
+            self.meldung(ts, "INFO", "Lückenprüfung wieder aktiv (global_seq_num vorhanden)")
+        self.ohne_seq = 0
         vorher = self.letzte_seq
         self.letzte_seq = seq
         if vorher is None:
@@ -1121,10 +1202,17 @@ class Daemon(object):
                 kind = proc_infos((ev.get("child") or {}))
                 if kind["pid"]:
                     self.eigene_pids.add(kind["pid"])
+            elif typ == "exit":
+                # H1: beendete Hilfsprozesse (ps, lsof, launchctl) vergessen, sonst würde ein
+                # fremder Prozess, der später dieselbe pid erhält, komplett ignoriert
+                self.eigene_pids.discard(i["pid"])
+                self.baum.exit(i["pid"])
             return
 
         if typ == "fork":
             kind = proc_infos(ev.get("child") or {})
+            # H1: pid neu vergeben (exit verpasst): gehört nicht mehr zu KIAudit
+            self.eigene_pids.discard(kind["pid"])
             pn = self.baum.merke(i, ts)
             n = self.baum.fork(kind, ts)
             if n is not None and not n["agent"]:
@@ -1218,8 +1306,11 @@ class Daemon(object):
 
         if heikel and i["sid"] not in self.k.rauschen:
             self._roh(basis, i, "Benutzer", p=p1, p2=p2, ue=1 if ueber else None, hk=1)
-            if not self.einmal(datum_lokal(ts), "heikel", (i["x"], typ, p1, p2)):
-                return  # gleiche Aktion desselben Programms heute schon gemeldet (z.B. Docker jede Minute)
+            bereich = self.k.heikel_bereich(p2 or p1) or self.k.heikel_bereich(p1)
+            # M2: pro Programm und Bereich einmal am Tag (z.B. brew upgrade in /opt/homebrew/, Docker jede Minute);
+            # jede einzelne Aktion steht im Rohprotokoll
+            if not self.einmal(datum_lokal(ts), "heikel", (i["x"], bereich)):
+                return
             self.les.system(ts, "INFO", "heikler Pfad: " + aktion,
                             self.k.kurz(p1) + ((" → " + self.k.kurz(p2)) if p2 else ""),
                             "#%s" % seq, agent="Benutzer", quelle=quelle)
@@ -1233,6 +1324,9 @@ class Daemon(object):
         wname = quelle if quelle in ("CLI", "Kindprozess") else weg["name"]
         ziel = p2 or p1
         eigen = Konfig.unter(ziel, profil["eigenbetrieb_pfade"]) and (not p2 or Konfig.unter(p1, profil["eigenbetrieb_pfade"]))
+        beob = any(Konfig.unter(p, profil["beobachten_pfade"]) for p in (p1, p2) if p)
+        if beob:
+            eigen = False  # H3: z.B. claude_desktop_config.json, Claude Extensions/
         if eigen and not heikel:
             # Eigenbetrieb (Caches, Einstellungen): nur gezählt, pro Minute eine Summenzeile im Rohprotokoll
             self.eigen[(agent, self._eigen_ordner(ziel, profil))] += 1
@@ -1240,10 +1334,16 @@ class Daemon(object):
             return
         self._roh(basis, i, agent, w=wname, p=p1, p2=p2, ue=1 if ueber else None, hk=1 if heikel else None)
 
-        stufe = "WARNUNG" if heikel else "INFO"
+        stufe = "WARNUNG" if heikel else ("HINWEIS" if beob else "INFO")
+        ziel_txt = self.k.kurz(p1) + ((" → " + self.k.kurz(p2)) if p2 else "")
         if heikel:
-            self.les.warnung(ts, agent, wname, "heikler Pfad: " + aktion,
-                             self.k.kurz(p1) + ((" → " + self.k.kurz(p2)) if p2 else ""), "#%s" % seq)
+            # M2: eine WARNUNG pro Agent, Bereich und Minute; jede Datei steht im Agentenprotokoll
+            bereich = self.k.heikel_bereich(p2 or p1) or self.k.heikel_bereich(p1)
+            if self.einmal(datum_lokal(ts), "heikel_agent", (agent, bereich, minute_von(ts))):
+                self.les.warnung(ts, agent, wname, "heikler Pfad: " + aktion, ziel_txt, "#%s" % seq)
+        elif beob and self.einmal(datum_lokal(ts), "beobachten", (agent, ziel, minute_von(ts))):
+            self.les.system(ts, "HINWEIS", "Agenten-Konfiguration: " + aktion, ziel_txt, "#%s" % seq,
+                            agent=agent, quelle=wname)
         if eigen and not heikel:
             return
         self._masse_zaehlen(ts, agent, typ)
@@ -1410,6 +1510,13 @@ class Daemon(object):
 
         profil, quelle = self.zuordnen(tgt)
         cwd = datei_pfad(ev.get("cwd"))
+
+        # M1: KIAudit-Dienste mit launchctl anhalten oder abschalten (jeder Prozess mit Benutzerrechten kann
+        # den Mitteilungsdienst stoppen)
+        if os.path.basename(exe) == "launchctl" and "kiaudit" in befehl.lower() and LAUNCHCTL_STOPP_RE.search(befehl):
+            self.meldung(ts, "WARNUNG", "KIAudit-Dienst über launchctl angehalten oder abgeschaltet",
+                         self.k.kurz(befehl), agent=profil["name"] if profil else "Benutzer",
+                         quelle=quelle or "launchctl", ident="#%s" % seq)
 
         if profil is not None:
             agent = profil["name"]
@@ -1642,7 +1749,7 @@ def main_live(a):
     d.inventar = Z.Inventar(d, os.path.join(os.path.dirname(a.zustand), "inventar.json"), uid)
     anzahl = baum_saeen(d, nachschlagen)
     ereignisse = verfuegbare_ereignisse()
-    q = queue.Queue(maxsize=200000)
+    q = queue.Queue(maxsize=20000)  # L2: ≈ 40 MB bei Rückstau statt ≈ 400 MB
 
     def es_starten():
         p = subprocess.Popen([ESLOGGER] + ereignisse, stdout=subprocess.PIPE, bufsize=1 << 20)
@@ -1701,7 +1808,7 @@ def main_live(a):
                 d.zsh.datei_lesen(jetzt)
             d.takt(jetzt)
         except Exception as e:
-            d.les.system(jetzt, "WARNUNG", "Interner Fehler: %r" % (e,))
+            d.interner_fehler(jetzt, e)
     STOPP.set()
     try:
         es.terminate()
@@ -1716,7 +1823,7 @@ def main_live(a):
 
 def main_nachspielen(a):
     if not a.home:
-        sys.exit("--home angeben, z.B. /Users/benutzer")
+        sys.exit("--home angeben, z.B. /Users/<name>")
     konf = Konfig(a.konfig, a.home)
     # Vorlauf: pid -> Programmpfad aus der ganzen Aufnahme (ersetzt ps/libproc)
     vorlauf = {}

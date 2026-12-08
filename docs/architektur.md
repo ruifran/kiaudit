@@ -1,0 +1,226 @@
+# Architektur
+
+Stand: Version 2c-1r. Englische Kurzfassung im [README](../README.md).
+
+KIAudit protokolliert auf einem Mac, was KI-Agenten tun: Dateiänderungen, Programmstarts, Hintergrundobjekte,
+Änderungen an ihrer eigenen Konfiguration. Dazu kommen ein Inventar der Hintergrundprozesse und alle im Terminal
+eingegebenen Befehle. Grundlage ist Apples Endpoint Security über `/usr/bin/eslogger`.
+
+Grundsätze:
+
+- Ein LaunchDaemon läuft als root. Kein Agent erhält root.
+- `/usr/bin/python3` von macOS (3.9), nur Standardbibliothek, keine Netzwerkverbindungen.
+- Nur protokollieren und warnen. KIAudit blockiert nichts und macht nichts rückgängig.
+- Keine Screenshots, keine Gesprächsinhalte.
+
+## Dateien und Orte
+
+| Datei | Ort auf dem Mac | Rechte |
+|---|---|---|
+| `kiaudit-starter` (aus `kiaudit-starter.c`) | `/Library/Application Support/KIAudit/bin/` | root:wheel 0755, ad-hoc signiert |
+| `kiaudit_daemon.py`, `kiaudit_zusatz.py`, `kiaudit_pruefen.py`, `kiaudit_mitteilung.py` | `/Library/Application Support/KIAudit/bin/` | root:wheel 0644 |
+| `agenten.conf` (JSON), `kiaudit.zsh` (Hook) | `/Library/Application Support/KIAudit/` | root:wheel 0644 |
+| `zustand.json` (letzter Hash), `zusatz.json`, `inventar.json` | `/Library/Application Support/KIAudit/` | root 0600 |
+| `ch.kiaudit.daemon.plist` | `/Library/LaunchDaemons/` | root:wheel 0644 |
+| `ch.kiaudit.mitteilung.plist` (läuft als Benutzer) | `/Library/LaunchAgents/` | root:wheel 0644 |
+| Protokolle | `/Library/Logs/KIAudit/` | root:admin 0750/0640 |
+| Transportdatei des zsh-Hooks | `~/Library/Logs/KIAudit-zsh/befehle.tsv` | Benutzer, Ordner 0700 |
+| Zustand des Mitteilungsdienstes | `~/Library/Application Support/KIAudit-Mitteilung/stand.json` | Benutzer |
+
+Der Mitteilungsdienst liegt bewusst in `/Library/LaunchAgents/` und nicht in `~/Library/LaunchAgents/`: Dort
+könnte ihn jeder Prozess mit Benutzerrechten entfernen.
+
+## Start und Festplattenvollzugriff
+
+`launchd` → `kiaudit-starter` → `/usr/bin/python3 -I -B kiaudit_daemon.py` → `/usr/bin/eslogger`
+
+eslogger verlangt Festplattenvollzugriff für den verantwortlichen Prozess. Das ist `kiaudit-starter`, ein kleines
+C-Programm, das nur den Daemon startet, Signale weiterleitet und selbst weiterläuft. So erhält nur dieses
+Programm Festplattenvollzugriff und nicht `python3`, mit dem jedes beliebige Skript laufen könnte. Die
+Ad-hoc-Signatur hängt am Programminhalt. `installieren.sh` baut den Starter darum nur neu, wenn sich
+`kiaudit-starter.c` geändert hat, sonst müsste der Festplattenvollzugriff neu erteilt werden.
+
+## Ablauf im Daemon
+
+1. eslogger abonniert `create`, `rename`, `unlink`, `close`, `clone`, `copyfile`, `link`, `truncate`, `exec`,
+   `fork`, `exit`, `btm_launch_item_add/remove`, `tcc_modify` (nur die, die `eslogger --list-events` kennt).
+2. Vorfilter ohne JSON-Parsing: Zeilen mit `"modified":false` (rund 90 % des Stroms) werden nur gezählt.
+   `global_seq_num` wird vorher per Regex gelesen, die Lückenprüfung umfasst also den ganzen Strom.
+3. `fork`/`exit` pflegen einen Prozessbaum im Speicher. Beim Start wird er aus `ps` und libproc gefüllt. Jeder
+   Knoten merkt sich den Elternprozess beim Start und dessen Agenten, auch wenn der Prozess später an launchd fällt.
+4. Eigene Prozesse (Daemon, eslogger, `ps`/`lsof`/`launchctl` des Inventars und deren Kinder) werden verworfen.
+   Endet ein solcher Prozess, wird seine pid wieder freigegeben (2c, Befund H1).
+5. Zuordnung pro Ereignis, in dieser Reihenfolge:
+   1. der Prozess selbst passt auf ein Agentenprofil,
+   2. der *responsible process* passt (so wird Claudes Linux-VM erkannt),
+   3. ein Vorfahre im Prozessbaum ist ein Agent (CLI-Agent oder Desktop-App, Quelle «Kindprozess»),
+   4. sonst «Benutzer» (Quelle «Terminal», wenn der responsible process eine Terminal-App ist).
+6. Behalten werden: alles von Agenten; Programmstarts unter Terminal; Schreibzugriffe des Benutzers auf heikle
+   Pfade; Löschen oder Umbenennen von Dateien, die ein Agent geschrieben hat; Hintergrundobjekte; TCC-Änderungen;
+   Zugriffe fremder Prozesse auf KIAudits eigene Dateien (immer WARNUNG). Der Rest wird verworfen.
+7. Hauptschleife: alle 2 s Hook-Datei abholen; der Inventar-Thread liefert alle 15 Min. eine Aufnahme; in jedem
+   Takt zsh-Abgleich, einmal pro Tag Aufbewahrung, ab 20:00 Tagesbericht.
+
+## Agentenprofile (`agenten.conf`)
+
+Klassen:
+
+- **desktop**: Desktop-App, erkannt an signing_id, team_id oder App-Pfad. Mehrere Schreibwege möglich.
+- **cli**: CLI-Agent, erkannt an exec-Mustern (Programm und Argumente, z.B. `node …/@google/gemini-cli`).
+  Das Agenten-Label vererbt sich im Prozessbaum an alle Kinder.
+- **modellserver**: lokaler Modellserver, nur im Inventar.
+
+Mitgeliefert: `claude-desktop`, `github-copilot` (nur Erkennung), `claude-code`, `gemini-cli`, `codex`,
+`copilot-cli`, `aider`, `ollama`. Ein neuer Agent ist ein neuer Eintrag.
+
+Pro Profil:
+
+- `eigenbetrieb_pfade`: Caches, Einstellungen, Logs der App. Nur gezählt (eine Summenzeile pro Minute im
+  Rohprotokoll), nicht einzeln protokolliert.
+- `beobachten_pfade` (2c, H3): Pfade innerhalb des Eigenbetriebs, die trotzdem als HINWEIS gemeldet werden, z.B.
+  `claude_desktop_config.json` (MCP-Server) und `Claude Extensions/`.
+- `konfig`: Konfigurationsdateien und -ordner fürs Inventar. Bei JSON mit `json_schluessel` werden nur diese
+  Schlüssel verglichen und nur Namen angezeigt (z.B. MCP-Server-Namen, ohne Argumente und Token).
+
+Agenten im Browser oder in einem Editor lassen sich nicht vom Benutzer trennen und erscheinen als Browser bzw.
+Editor.
+
+### Schreibwege von Claude Desktop
+
+Gemessen in den Aufnahmen aus [messungen.md](messungen.md):
+
+| Schreibweg | Erkennung |
+|---|---|
+| Shell | Prozess `com.apple.Virtualization.VirtualMachine`, ppid 1, responsible process = Claude.app |
+| Browser-Download | Claude.app selbst, Temp-Datei `.Q6L2SF6YDW.com.anthropic.claudefordesktop.<6 Zeichen>` |
+| App (atomar) | Claude.app, Temp-Datei `.Q6L2SF6YDW.com.anthropic.claudefordesktop.<Name>.<6 Zeichen>` (2c) |
+| Rückkopie | Claude.app, Temp-Datei `.<name>.<pid>.<6 Zeichen>.tmp` + rename |
+| Kindprozess | über den Prozessbaum (Claude startet Kinder über `Contents/Helpers/disclaimer`, z.B. lokale MCP-Server) |
+| App | alles andere von Claude.app |
+
+Atomares Schreiben (Temp-Datei + rename) wird im lesbaren Protokoll zu einer Zeile zusammengefasst.
+
+## Computer Use
+
+Schreibt eine von Claude gesteuerte App (z.B. TextEdit), sieht macOS nur die App. Ein direkter Bezug zu Claude
+fehlt im Ereignis. KIAudit arbeitet darum mit einem Zeitfenster:
+
+- Signal: Claude startet `Claude.app/Contents/Helpers/app-cu-helper`. Fenster = Laufzeit des Helfers + 120 s.
+- Im Fenster werden Dateien, die GUI-Apps im Home (ausserhalb `~/Library`) schreiben, App-Starts,
+  Programmstarts im Terminal und eingegebene Befehle als «Benutzer/claude-desktop?» markiert.
+- Grenze: Aktionen vor dem Start des Helfers fallen nicht ins Fenster.
+
+## Lesbare Protokolle
+
+Einheitliches Zeilenformat:
+
+```
+Zeit | Stufe | Agent | Quelle | Aktion | Ziel | ID
+2026-11-16 12:07:37 | INFO | claude-desktop | Browser-Download | heruntergeladen | ~/Downloads/Hello-World-master.zip | #13163
+```
+
+Stufen: INFO, HINWEIS, WARNUNG. ID = `#global_seq_num` oder ein Bereich.
+
+```
+/Library/Logs/KIAudit/
+  WARNUNGEN.log                 alle WARNUNG-Zeilen, fortlaufend
+  agenten/<name>/JJJJ-MM-TT.log pro Agent, pro Minute zusammengefasst
+  terminal/JJJJ-MM-TT.log       eingegebene Befehle und Programmstarts unter Terminal
+  hintergrund/AKTUELL.md        Inventar, aktueller Stand
+  hintergrund/verlauf.log       Änderungen am Inventar
+  system/JJJJ-MM-TT.log         Daemon, Lücken, heikle Pfade, Computer Use
+  tagesbericht/JJJJ-MM-TT.md    Tagesbericht
+  roh/JJJJ-MM-TT.jsonl          Rohprotokoll mit Hash-Kette
+```
+
+Agentenzeilen werden pro Minute gepuffert: atomares Schreiben → eine Zeile, Sammelzeilen ab 20 Dateien pro
+Ordner und Minute, liegengebliebene Temp-Dateien als «angelegt». Passwörter und Token in Befehlszeilen werden durch
+`[ENTFERNT]` ersetzt (Regeln in `argumente_entfernen_regex`).
+
+## Rohprotokoll und Hash-Kette
+
+`roh/JJJJ-MM-TT.jsonl` (Lokaldatum), gekürzte Felder. Jede Zeile trägt `h = sha256(h der Vorzeile + Zeile ohne h)`.
+Die Kopfzeile jeder Datei verweist auf den letzten Hash der Vordatei. Dateien älter als gestern werden mit gzip
+gepackt. `kiaudit_pruefen.py` prüft die ganze Kette.
+
+Unsauberes Ende (2c, M4): Der Zustand wird jede Minute gesichert. Liegt der gesicherte Hash nach einem Absturz
+weiter vorne in derselben Datei, meldet der Daemon einen HINWEIS «nicht sauber beendet» statt einer WARNUNG. Eine
+halb geschriebene letzte Zeile wird abgeschlossen, und es folgt ein Eintrag `abbruch`. `kiaudit_pruefen.py`
+akzeptiert genau dieses Muster.
+
+Die Hash-Kette zeigt nachträgliche Änderungen. Sie verhindert sie nicht: Wer root hat, kann die Kette neu
+berechnen. Echten Schutz bringt erst eine Kopie ausserhalb des Macs (z.B. Syslog an ein NAS, noch nicht gebaut).
+
+## Wächter
+
+- Lücke in `global_seq_num` → WARNUNG; Zähler-Neubeginn → HINWEIS; eslogger endet → WARNUNG und Neustart.
+- 100 Ereignisse ohne `global_seq_num` in Folge → WARNUNG «Lückenprüfung ausgesetzt» (2c, M6).
+- Massenänderung ≥ 500 pro Minute, Massenlöschung ≥ 50 pro Minute und Agent → WARNUNG.
+- Agent schreibt einen heiklen Pfad → WARNUNG (eine pro Agent, Bereich und Minute, 2c) oder registriert ein
+  Hintergrundobjekt → WARNUNG.
+- `launchctl bootout/unload/disable/remove/kill/stop` mit «kiaudit» im Befehl → WARNUNG (2c, M1).
+- Speicher: gesamt > 2 GB oder Rohprotokoll heute > 200 MB → WARNUNG; ein Ereignistyp > 10× Mittel → HINWEIS.
+- Programm mit KI-Merkmal (Team-ID oder Name), aber ohne Profil → HINWEIS «möglicher neuer Agent».
+- «Interner Fehler» höchstens 5× pro Stunde als WARNUNG, der Rest wird gezählt (2c, M3).
+
+## Inventar (alle 15 Min.)
+
+Ein Thread sammelt nur (`ps`, `lsof` für TCP-LISTEN und UDP, `launchctl list` für System und Benutzer, Dateien).
+Ausgewertet wird in der Hauptschleife, weil dafür der Prozessbaum nötig ist.
+
+- Abgekoppelte Prozesse (ppid 1, ohne Systempfade), Prozesse von Agenten (ohne App-Helfer, z.B. MCP-Server),
+  lauschende Ports, launchd-Dateien, Agenten-Konfiguration, geöffnete Apps.
+- Starter: launchd-Label, sonst der Elternprozess beim Start, sonst «abgekoppelt, Starter unbekannt».
+- Konfigurationsordner: Anzahl, Grösse, neueste Datei und neu die Namen der ersten Ebene (2c, H3). Eine neue
+  Desktop-Extension erscheint so als «Konfiguration geändert (neu: …)».
+- Mitteilungsdienst-Wächter (2c, M1): Läuft das Dock (grafische Sitzung), aber kein `kiaudit_mitteilung.py`,
+  folgt eine WARNUNG.
+- Änderungen → `verlauf.log`, Stand → `AKTUELL.md`.
+
+## zsh-Hook und Abgleich
+
+- Der Hook liegt root-eigen in `/Library/Application Support/KIAudit/kiaudit.zsh` und wird aus `~/.zshrc`
+  eingebunden. Er startet keine externen Programme, damit er selbst keine Programmstarts erzeugt.
+- Pro Befehl zwei Zeilen: B (Nummer, Art des ersten Worts, Ordner, Befehl wie eingegeben) und E (Exit-Code).
+- Der Daemon ordnet die ES-Programmstarts unter Terminal den eingegebenen Befehlen zu. Eine Zeile pro Befehl, z.B.
+  `eingegeben (Exit 0, 6.0 s, ES: 31 Programme (make, cc))`.
+- HINWEIS bei: externem Befehl ohne Programmstart, Befehl während Computer Use, Login-Shell ohne Hook, Shell,
+  deren Hook verstummt ist.
+- Grenze: Jeder Prozess mit Benutzerrechten kann Zeilen in die Transportdatei schreiben oder den Hook abschalten.
+  Massgebend bleibt Endpoint Security; der Hook liefert den Wortlaut und zeigt Abweichungen.
+
+## Tagesbericht und Mitteilungen
+
+- Tagesbericht täglich ab 20:00 (nachgeholt, wenn der Mac schlief), nur an Tagen mit Agenten-Aktivität.
+- `kiaudit_mitteilung.py` läuft als Benutzer: neue Warnungen (gebündelt, höchstens jede Minute), neuer
+  Tagesbericht, Daemon schreibt seit 5 Min. nicht mehr. Über `terminal-notifier`, sonst `osascript`.
+  Der Zustand wird nur bei Änderung gespeichert (2c, L3).
+
+## Aufbewahrung
+
+Rohprotokoll 90 Tage, lesbare Tagesdateien 365 Tage, `WARNUNGEN.log` unbegrenzt. Vor dem Löschen alter
+Rohdateien hält der Daemon deren letzten Hash im Eintrag `aufbewahrung` fest und sichert ihn (2c, L1). So bleibt
+die Kette prüfbar, auch wenn der Daemon beim Löschen abbricht.
+
+## Installation
+
+`installieren.sh` (2c, H2):
+
+1. Kopiert alle Dateien in einen Ordner unter `/private/var/root`, in den nur root schreiben kann.
+2. Prüft sie dort gegen `PRUEFSUMMEN.sha256` und zeigt die Prüfsumme dieser Datei. Sie wird mit einer
+   unabhängigen Quelle verglichen (README auf GitHub oder `--pruefsumme <wert>`).
+3. Installiert nur aus dieser geprüften Kopie. Was danach im Quellordner geändert wird, hat keine Wirkung.
+
+Danach Schritt für Schritt mit Erklärung: Voraussetzungen, Ordner, Starter, Dateien, Hook-Zeile in `~/.zshrc`,
+Festplattenvollzugriff (von Hand), Daemon, Mitteilungsdienst, Prüfung der Hash-Kette. `--nur-pruefen` ändert nichts.
+
+`deinstallieren.sh` entfernt alles und sichert dabei den letzten Hash zu den Protokollen, falls sie bleiben (2c, L7).
+
+## Grenzen
+
+- Was Claude in seiner Linux-VM ausführt (Befehle, Netzwerk), ist für macOS unsichtbar. Sichtbar sind nur
+  Dateiänderungen in freigegebenen Ordnern.
+- Computer Use nur über ein Zeitfenster.
+- CLI-Agenten werden über Programmnamen und Argumente erkannt. Ein umbenanntes Programm gilt als «Benutzer».
+- Prozesse mit Benutzerrechten können die Protokolle lesen (Gruppe admin) und den zsh-Hook fälschen.
+- Der Schutz vor Fälschung beruht darauf, dass Agenten kein root haben.

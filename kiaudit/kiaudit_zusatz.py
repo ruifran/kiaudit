@@ -174,6 +174,11 @@ def ordner_stand(pfad, grenze=50000):
         return {"da": True, "fehler": "kein Ordner"}
     n = groesse = 0
     neu_t, neu_p = 0, ""
+    try:
+        # H3: Namen der ersten Ebene (z.B. installierte Erweiterungen), damit Neues auffällt
+        namen = sorted(x for x in os.listdir(pfad) if not x.startswith("."))[:500]
+    except OSError:
+        namen = []
     for wurzel, _, dateien in os.walk(pfad):
         for d in dateien:
             p = os.path.join(wurzel, d)
@@ -187,7 +192,8 @@ def ordner_stand(pfad, grenze=50000):
                 neu_t, neu_p = s.st_mtime, p
         if n >= grenze:
             break
-    return {"da": True, "n": n, "gr": groesse, "neu_t": int(neu_t), "neu_p": neu_p, "voll": n >= grenze}
+    return {"da": True, "n": n, "gr": groesse, "neu_t": int(neu_t), "neu_p": neu_p, "voll": n >= grenze,
+            "namen": namen}
 
 
 def datei_stand(pfad, schluessel=None):
@@ -283,7 +289,10 @@ class Inventar(object):
                 self.konfig.append((p["name"], pfad, art, e.get("json_schluessel")))
         self.zustand_pfad = zustand_pfad
         self.vorher = H.lade_json(zustand_pfad).get("stand")
-        self.letzte = None
+        # M1: läuft der Mitteilungsdienst, solange jemand grafisch angemeldet ist (Dock läuft)?
+        self.melder_rx = re.compile(c.get("mitteilungsdienst_regex", r"kiaudit_mitteilung\.py"))
+        self.gui_rx = re.compile(c.get("gui_regex", r"/CoreServices/Dock\.app/Contents/MacOS/Dock$"))
+        self.melder_fehlt = False
 
     # ---- Sammeln (darf im Thread laufen) ----
     def sammeln(self, nachschlagen):
@@ -417,6 +426,7 @@ class Inventar(object):
         for pfad, s in (dat.get("konfig") or {}).items():
             stand["konfig"][k.kurz(pfad)] = s
         stand["apps"] = sorted(set(stand["apps"]), key=str.lower)
+        self.melder_pruefen(ts, prozesse, exe_map)
         # nach einem Neustart fehlt der Prozessbaum: Agent und Starter aus der letzten Aufnahme übernehmen
         if self.vorher:
             for bereich in ("hg", "ag", "ports"):
@@ -463,6 +473,25 @@ class Inventar(object):
         H.schreibe_json_atomar(self.zustand_pfad, {"stand": stand, "zeit": int(ts)}, d.live)
         self.vorher = stand
         self.letzte = ts
+
+    def melder_pruefen(self, ts, prozesse, exe_map):
+        """M1: WARNUNG, wenn der Mitteilungsdienst fehlt, obwohl eine grafische Sitzung läuft."""
+        d = self.d
+        gui = False
+        melder = False
+        for x in prozesse:
+            exe = exe_map.get(x["pid"]) or (x["args"].split(" ")[0] if x["args"] else "")
+            if self.gui_rx.search(exe) and (self.uid is None or x["uid"] == self.uid):
+                gui = True
+            if self.melder_rx.search(x["args"]):
+                melder = True
+        fehlt = gui and not melder
+        if fehlt and not self.melder_fehlt:
+            d.meldung(ts, "WARNUNG", "Mitteilungsdienst ch.kiaudit.mitteilung läuft nicht (abgeschaltet?)",
+                      "Warnungen erscheinen nur noch in WARNUNGEN.log", quelle="Inventar")
+        elif self.melder_fehlt and not fehlt and gui:
+            d.meldung(ts, "INFO", "Mitteilungsdienst läuft wieder", quelle="Inventar")
+        self.melder_fehlt = fehlt
 
     def vergleichen(self, alt, neu):
         """-> Liste (stufe, agent, aktion, ziel)"""
@@ -536,6 +565,17 @@ class Inventar(object):
                         teile.append("entfernt: " + ", ".join(weg))
                     zus = " (%s %s)" % ("/".join(y.get("nur", [])), "; ".join(teile) if teile else "geändert")
                 aus.append(("HINWEIS", agent, "Konfiguration geändert", p + zus))
+            elif y.get("da") and y.get("art") == "ordner" and "namen" in x and "namen" in y \
+                    and x["namen"] != y["namen"]:
+                # H3: neuer oder entfernter Eintrag in einem Konfigurationsordner (z.B. Desktop-Extension)
+                dazu = sorted(set(y["namen"]) - set(x["namen"]))
+                weg = sorted(set(x["namen"]) - set(y["namen"]))
+                teile = []
+                if dazu:
+                    teile.append("neu: " + ", ".join(dazu))
+                if weg:
+                    teile.append("entfernt: " + ", ".join(weg))
+                aus.append(("HINWEIS", agent, "Konfiguration geändert", "%s (%s)" % (p, "; ".join(teile))))
             elif y.get("symlink") != x.get("symlink"):
                 aus.append(("HINWEIS", agent, "Konfiguration ist Symlink", "%s → %s" % (p, y.get("symlink"))))
         return aus
@@ -1019,13 +1059,16 @@ def aufbewahrung(d, ts):
                       % (alte[-1], e))
             alte, h = [], None
         if alte:
+            # L1: zuerst den Hash festhalten und sichern, dann löschen. Bricht der Daemon dazwischen ab,
+            # ist höchstens zu wenig gelöscht, nie die Kette unprüfbar.
+            d.roh.schreibe({"e": "aufbewahrung", "geloescht": alte, "letzte_datei": alte[-1],
+                            "letzter_hash": h, "tage": roh_tage}, ts)
+            d.roh.sichern()
             for n in alte:
                 try:
                     os.unlink(os.path.join(d.roh.ordner, n))
                 except OSError:
                     pass
-            d.roh.schreibe({"e": "aufbewahrung", "geloescht": alte, "letzte_datei": alte[-1],
-                            "letzter_hash": h, "tage": roh_tage}, ts)
 
     # lesbare Tagesdateien
     n_les = 0

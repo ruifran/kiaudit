@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Tests für die Korrekturen aus dem Audit (Version 2c). Ein Fall pro Befund.
+
+  python3 test_2c.py                  # gegen den Code im selben Ordner
+  python3 test_2c.py --code <ordner>  # gegen einen anderen Stand (z.B. 2b-1: die Fälle sollen dort scheitern)
+
+Ohne root, auch unter Linux. Nur Standardbibliothek, ab Python 3.7.
+"""
+import argparse
+import gzip
+import importlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import types
+
+CL = {"audit_token": {"pid": 54927, "pidversion": 1}, "ppid": 1, "responsible_audit_token": {"pid": 54927},
+      "executable": {"path": "/Applications/Claude.app/Contents/MacOS/Claude"},
+      "signing_id": "com.anthropic.claudefordesktop", "team_id": "Q6L2SF6YDW"}
+
+
+def P(pid, ppid, exe, sid=None, tid=None, rp=None):
+    return {"audit_token": {"pid": pid, "pidversion": 1}, "ppid": ppid,
+            "responsible_audit_token": {"pid": rp if rp is not None else pid},
+            "executable": {"path": exe}, "signing_id": sid, "team_id": tid}
+
+
+VM_EXE = ("/System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/"
+          "com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine")
+
+
+def VM(pid):
+    return P(pid, 1, VM_EXE, "com.apple.Virtualization.VirtualMachine", rp=54927)
+
+
+class Umgebung(object):
+    """Ein Daemon im Nachspiel-Modus mit frischem Ausgabeordner und künstlichem Home."""
+
+    def __init__(self, code, name):
+        self.code = code
+        self.tmp = tempfile.mkdtemp(prefix="kiaudit-2c-%s-" % name)
+        self.home = os.path.join(self.tmp, "home", "user")
+        os.makedirs(self.home)
+        self.aus = os.path.join(self.tmp, "aus")
+        self.D = M
+        self.konf = M.Konfig(os.path.join(code, "agenten.conf"), self.home)
+        self.exe = {54927: CL["executable"]["path"]}
+        self.d = None
+        self.seq = 1000
+        self.t = 1794830400.0  # 2026-11-16 12:00 UTC
+
+    def daemon(self):
+        self.d = M.Daemon(self.konf, self.aus, os.path.join(self.aus, "zustand.json"), False,
+                          lambda pid: self.exe.get(pid))
+        self.d.inventar = Z.Inventar(self.d, os.path.join(self.aus, "inventar.json"), None)
+        self.d.start(self.t, M.ES_EREIGNISSE, "Test")
+        return self.d
+
+    def ev(self, proc, typ, body, seq=True, dt=0.01):
+        self.t += dt
+        o = {"time": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(self.t)) + ".%06dZ" % int((self.t % 1) * 1e6),
+             "process": proc, "event": {typ: body}}
+        if seq:
+            o["global_seq_num"] = self.seq
+            self.seq += 1
+        z = json.dumps(o, separators=(",", ":")).encode()
+        self.d.verarbeite(z)
+        self.d.takt(self.d.jetzt)
+
+    def ende(self):
+        self.d.stopp(self.t + 120, "Testende")
+
+    def lesen(self, rel):
+        try:
+            with open(os.path.join(self.aus, rel), encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def alle(self):
+        teile = []
+        for w, _, ds in os.walk(self.aus):
+            for d in ds:
+                if d.endswith(".log"):
+                    with open(os.path.join(w, d), encoding="utf-8") as f:
+                        teile.append(f.read())
+        return "".join(teile)
+
+    def weg(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def datei(p):
+    return {"path": p}
+
+
+# ---------------------------------------------------------------------------
+# Fälle
+# ---------------------------------------------------------------------------
+
+def fall_h1(code):
+    """H1: Hilfsprozess des Daemons endet, seine pid wird an die Claude-VM vergeben -> Schreibzugriff sichtbar."""
+    u = Umgebung(code, "h1")
+    d = u.daemon()
+    d.eigene_pids.add(100)
+    u.ev(P(100, 1, "/usr/bin/python3"), "fork", {"child": P(4711, 100, "/usr/bin/python3")})
+    u.ev(P(4711, 100, "/bin/ps"), "exit", {"stat": 0})
+    vm = VM(4711)
+    u.exe[4711] = VM_EXE
+    ziel = u.home + "/Claude-Test/neu.txt"
+    u.ev(vm, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(vm, "close", {"modified": True, "target": datei(ziel)})
+    u.ende()
+    ok = "neu.txt" in u.lesen("agenten/claude-desktop/2026-11-16.log")
+    u.weg()
+    return ok, "Schreibzugriff der VM mit wiederverwendeter pid erfasst"
+
+
+def fall_h3_datei(code):
+    """H3: Claude.app schreibt claude_desktop_config.json (atomar) -> HINWEIS statt nur Eigenbetrieb."""
+    u = Umgebung(code, "h3a")
+    u.daemon()
+    ordner = u.home + "/Library/Application Support/Claude/"
+    tmp = ordner + ".Q6L2SF6YDW.com.anthropic.claudefordesktop.claude_desktop_config.json.Ab12Cd"
+    u.ev(CL, "create", {"destination_type": 0, "destination": {"existing_file": datei(tmp)}})
+    u.ev(CL, "close", {"modified": True, "target": datei(tmp)})
+    u.ev(CL, "rename", {"source": datei(tmp), "destination_type": 0,
+                        "destination": {"existing_file": datei(ordner + "claude_desktop_config.json")}})
+    u.ev(CL, "create", {"destination_type": 0, "destination": {"existing_file":
+                        datei(ordner + "Claude Extensions/ant.dir.neu/manifest.json")}})
+    u.ende()
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    s = u.lesen("system/2026-11-16.log")
+    ok = "claude_desktop_config.json" in a and "Claude Extensions/ant.dir.neu" in a and "HINWEIS" in s \
+        and "Agenten-Konfiguration" in s
+    u.weg()
+    return ok, "MCP-Konfiguration und neue Extension als HINWEIS gemeldet"
+
+
+def fall_h3_inventar(code):
+    """H3: Inventar vergleicht bei Konfigurationsordnern die Namen der ersten Ebene."""
+    u = Umgebung(code, "h3b")
+    ext = u.home + "/Library/Application Support/Claude/Claude Extensions"
+    os.makedirs(ext + "/ant.dir.alt")
+    d = u.daemon()
+    r = {"ps": "", "tcp": "", "udp": "", "lc_system": "", "lc_benutzer": "", "exe": {}}
+    r["dateien"] = d.inventar.dateien_lesen()
+    d.inventar.auswerten(u.t, dict(r))
+    os.makedirs(ext + "/ant.dir.neu")
+    r["dateien"] = d.inventar.dateien_lesen()
+    d.inventar.auswerten(u.t + 900, dict(r))
+    u.ende()
+    v = u.lesen("hintergrund/verlauf.log")
+    ok = "ant.dir.neu" in v and "HINWEIS" in v
+    u.weg()
+    return ok, "neue Desktop-Extension im Inventar erkannt"
+
+
+def fall_m1_launchctl(code):
+    """M1: launchctl bootout des Mitteilungsdienstes -> WARNUNG."""
+    u = Umgebung(code, "m1a")
+    u.daemon()
+    sh = P(700, 1, "/bin/sh", rp=700)
+    lc = P(701, 700, "/bin/launchctl", "com.apple.xpc.launchctl", rp=700)
+    u.ev(sh, "fork", {"child": lc})
+    u.ev(lc, "exec", {"target": lc, "args": ["launchctl", "bootout", "gui/501/ch.kiaudit.mitteilung"]})
+    u.ende()
+    ok = "launchctl" in u.lesen("WARNUNGEN.log")
+    u.weg()
+    return ok, "Abschalten des Mitteilungsdienstes gewarnt"
+
+
+def fall_m1_waechter(code):
+    """M1: Inventar sieht eine grafische Sitzung (Dock), aber keinen Mitteilungsdienst -> WARNUNG."""
+    u = Umgebung(code, "m1b")
+    d = u.daemon()
+    ps = ("  1   0   0 1-00:00:00 /sbin/launchd\n"
+          "400   1 501 1-00:00:00 /System/Library/CoreServices/Dock.app/Contents/MacOS/Dock\n")
+    r = {"ps": ps, "tcp": "", "udp": "", "lc_system": "", "lc_benutzer": "",
+         "exe": {1: "/sbin/launchd", 400: "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock"},
+         "dateien": d.inventar.dateien_lesen()}
+    d.inventar.auswerten(u.t, r)
+    u.ende()
+    ok = "Mitteilungsdienst" in u.lesen("WARNUNGEN.log")
+    u.weg()
+    return ok, "fehlender Mitteilungsdienst gewarnt"
+
+
+def fall_m2(code):
+    """M2: /opt/homebrew/ ist heikel; viele Dateien ergeben eine WARNUNG pro Minute, nicht hunderte."""
+    u = Umgebung(code, "m2")
+    u.daemon()
+    vm = VM(54990)
+    for k in range(40):
+        u.ev(vm, "close", {"modified": True, "target": datei("/opt/homebrew/bin/werkzeug%02d" % k)})
+    u.ende()
+    w = [z for z in u.lesen("WARNUNGEN.log").splitlines() if "/opt/homebrew/" in z]
+    ok = len(w) == 1
+    u.weg()
+    return ok, "1 WARNUNG für 40 Dateien in /opt/homebrew/ (gefunden: %d)" % len(w)
+
+
+def fall_m3(code):
+    """M3: «Interner Fehler» ist begrenzt (höchstens 5 pro Stunde)."""
+    u = Umgebung(code, "m3")
+    d = u.daemon()
+    if not hasattr(d, "interner_fehler"):
+        u.weg()
+        return False, "keine Begrenzung vorhanden"
+    for _ in range(1000):
+        d.interner_fehler(u.t, ValueError("x"))
+    d.interner_fehler(u.t + 3600, ValueError("y"))
+    u.ende()
+    w = [z for z in u.lesen("WARNUNGEN.log").splitlines() if "Interner Fehler" in z]
+    ok = len(w) <= 8 and any("unterdrückt" in z for z in w)
+    u.weg()
+    return ok, "%d Warnungszeilen für 1001 Fehler" % len(w)
+
+
+def fall_m4_unsauber(code):
+    """M4: Daemon endet ohne stopp (Absturz) -> beim Neustart HINWEIS, keine WARNUNG «verändert»."""
+    u = Umgebung(code, "m4a")
+    d = u.daemon()
+    d.roh.sichern()
+    for k in range(5):
+        u.ev(VM(54990), "close", {"modified": True, "target": datei(u.home + "/Claude-Test/a%d" % k)})
+    d.roh.f.flush()
+    d.roh.f.close()  # kein sichern(): Zustand bleibt zurück
+    d.roh.f = None
+    u.d = None
+    d2 = u.daemon()
+    d2.roh.schliessen()
+    w = u.lesen("WARNUNGEN.log")
+    ok = "verändert" not in w and "nicht sauber beendet" in u.lesen("system/2026-11-16.log")
+    u.weg()
+    return ok, "unsauberes Ende als HINWEIS erkannt"
+
+
+def fall_m4_halbe_zeile(code):
+    """M4: halb geschriebene letzte Rohzeile -> «abbruch», kiaudit_pruefen.py meldet Kette intakt."""
+    u = Umgebung(code, "m4b")
+    d = u.daemon()
+    u.ev(VM(54990), "close", {"modified": True, "target": datei(u.home + "/Claude-Test/a")})
+    d.roh.sichern()
+    d.roh.f.write('{"e":"puls","n":1')  # Stromausfall mitten in der Zeile
+    d.roh.f.close()
+    d.roh.f = None
+    u.daemon()
+    u.ende()
+    alt = sys.argv
+    sys.argv = ["kiaudit_pruefen.py", "--roh", os.path.join(u.aus, "roh"), "--zustand",
+                os.path.join(u.aus, "zustand.json")]
+    puffer = io.StringIO()
+    ausgabe = sys.stdout
+    sys.stdout = puffer
+    try:
+        rc = PR.main()
+    finally:
+        sys.stdout = ausgabe
+        sys.argv = alt
+    ok = rc == 0 and "abbruch" in puffer.getvalue()
+    u.weg()
+    return ok, "Kette nach halber Zeile intakt (Rückgabe %s)" % rc
+
+
+def fall_m6(code):
+    """M6: Ereignisse ohne global_seq_num -> WARNUNG; Sequenznummer auch mit Leerzeichen erkannt."""
+    u = Umgebung(code, "m6")
+    d = u.daemon()
+    for _ in range(120):
+        u.ev(P(5, 1, "/usr/bin/true"), "exit", {"stat": 0}, seq=False)
+    d.verarbeite(b'{"global_seq_num" : 7, "time":"2026-11-16T12:10:00.000000Z","process":{},"event":{}}')
+    u.ende()
+    ok = "Lückenprüfung" in u.lesen("WARNUNGEN.log") and d.letzte_seq == 7
+    u.weg()
+    return ok, "fehlende Sequenznummern gewarnt, Format mit Leerzeichen gelesen"
+
+
+def fall_l1(code):
+    """L1: Aufbewahrung hält den Hash fest, bevor sie löscht (Absturz beim Löschen -> Kette prüfbar)."""
+    u = Umgebung(code, "l1")
+    roh = os.path.join(u.aus, "roh")
+    os.makedirs(roh)
+    with gzip.open(os.path.join(roh, "2025-01-01.jsonl.gz"), "wt") as f:
+        f.write('{"e":"kopf","h":"%s"}\n' % ("a" * 64))
+    d = u.daemon()
+
+    class Abbruch(Exception):
+        pass
+
+    echt = os.unlink
+
+    def unlink(p, *a, **k):
+        if p.endswith(".jsonl.gz"):
+            raise Abbruch()
+        return echt(p, *a, **k)
+    os.unlink = unlink
+    try:
+        try:
+            Z.aufbewahrung(d, u.t)
+        except Abbruch:
+            pass
+    finally:
+        os.unlink = echt
+    d.roh.f.flush()
+    with open(os.path.join(roh, "2026-11-16.jsonl"), encoding="utf-8") as f:
+        inhalt = f.read()
+    d.roh.schliessen()
+    ok = '"e":"aufbewahrung"' in inhalt
+    u.weg()
+    return ok, "Aufbewahrungs-Eintrag vor dem Löschen geschrieben"
+
+
+def fall_l3(code):
+    """L3: Mitteilungsdienst schreibt stand.json nur bei Änderung."""
+    tmp = tempfile.mkdtemp(prefix="kiaudit-2c-l3-")
+    logs = os.path.join(tmp, "logs")
+    os.makedirs(os.path.join(logs, "roh"))
+    open(os.path.join(logs, "roh", "2026-11-16.jsonl"), "w").close()
+    a = types.SimpleNamespace(logs=logs, konfig=os.path.join(code, "agenten.conf"),
+                              stand=os.path.join(tmp, "stand.json"), trocken=True)
+    zaehler = [0]
+    echt = MI.sichern
+
+    def sichern(p, daten):
+        zaehler[0] += 1
+        echt(p, daten)
+    MI.sichern = sichern
+    try:
+        m = MI.Melder(a)
+        for _ in range(10):
+            m.runde()
+    finally:
+        MI.sichern = echt
+    shutil.rmtree(tmp, ignore_errors=True)
+    return zaehler[0] <= 1, "stand.json %d× geschrieben in 10 Runden ohne Änderung" % zaehler[0]
+
+
+def fall_l4(code):
+    """L4: osascript-Ersatzweg zeigt Umlaute direkt, nicht als \\u-Folgen."""
+    tmp = tempfile.mkdtemp(prefix="kiaudit-2c-l4-")
+    a = types.SimpleNamespace(logs=tmp, konfig=os.path.join(code, "agenten.conf"),
+                              stand=os.path.join(tmp, "stand.json"), trocken=False)
+    befehle = []
+    echt = MI.subprocess.run
+    MI.subprocess.run = lambda cmd, **k: befehle.append(cmd)
+    try:
+        m = MI.Melder(a)
+        m.tn = None
+        m.melden("Prüfung", "Änderung in «Ordner»", "g", "x")
+    finally:
+        MI.subprocess.run = echt
+    shutil.rmtree(tmp, ignore_errors=True)
+    skript = befehle[0][-1] if befehle else ""
+    return "Änderung" in skript and "\\u" not in skript, "AppleScript: %s" % skript[:70]
+
+
+def fall_download(code):
+    """2c: Atomares Schreiben von Claude.app (Name.6 Zeichen) gilt nicht mehr als Browser-Download."""
+    u = Umgebung(code, "dl")
+    u.daemon()
+    o = u.home + "/Claude-Test/"
+    tmp = o + ".Q6L2SF6YDW.com.anthropic.claudefordesktop.notiz.md.Xy12Ab"
+    u.ev(CL, "create", {"destination_type": 0, "destination": {"existing_file": datei(tmp)}})
+    u.ev(CL, "close", {"modified": True, "target": datei(tmp)})
+    u.ev(CL, "rename", {"source": datei(tmp), "destination_type": 1,
+                        "destination": {"new_path": {"dir": datei(o.rstrip("/")), "filename": "notiz.md"}}})
+    u.ende()
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    ok = "notiz.md" in a and "heruntergeladen" not in a
+    u.weg()
+    return ok, "als %s protokolliert" % ("Download" if "heruntergeladen" in a else "Schreibzugriff der App")
+
+
+FAELLE = [("H1", fall_h1), ("H3 Datei", fall_h3_datei), ("H3 Inventar", fall_h3_inventar),
+          ("M1 launchctl", fall_m1_launchctl), ("M1 Wächter", fall_m1_waechter), ("M2", fall_m2),
+          ("M3", fall_m3), ("M4 unsauber", fall_m4_unsauber), ("M4 halbe Zeile", fall_m4_halbe_zeile),
+          ("M6", fall_m6), ("L1", fall_l1), ("L3", fall_l3), ("L4", fall_l4), ("Download-Muster", fall_download)]
+
+
+def main():
+    global M, Z, PR, MI
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--code", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "kiaudit"))
+    a = ap.parse_args()
+    code = os.path.abspath(a.code)
+    if not os.path.exists(os.path.join(code, "kiaudit_daemon.py")):
+        code = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, code)
+    sys.dont_write_bytecode = True
+    os.environ.setdefault("TZ", "Europe/Zurich")
+    if hasattr(time, "tzset"):
+        time.tzset()
+    M = importlib.import_module("kiaudit_daemon")
+    Z = importlib.import_module("kiaudit_zusatz")
+    PR = importlib.import_module("kiaudit_pruefen")
+    MI = importlib.import_module("kiaudit_mitteilung")
+    Z.einrichten(M)
+    print("Code: %s (Version %s)" % (code, M.VERSION))
+    fehler = 0
+    for name, fn in FAELLE:
+        try:
+            ok, text = fn(code)
+        except Exception as e:
+            ok, text = False, "Ausnahme: %r" % (e,)
+        fehler += 0 if ok else 1
+        print("%s %-16s %s" % ("OK    " if ok else "FEHLER", name, text))
+    print("%d von %d Fällen bestanden." % (len(FAELLE) - fehler, len(FAELLE)))
+    return 0 if not fehler else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

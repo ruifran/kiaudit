@@ -1,0 +1,36 @@
+== ./WARNUNGEN.log
+2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 5 Ereignisse fehlen |  | #3575–3579
+2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 97 Ereignisse fehlen |  | #3587–3683
+2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 11 Ereignisse fehlen |  | #3685–3695
+2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 5 Ereignisse fehlen |  | #3698–3702
+2026-11-16 11:33:00 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 8 Ereignisse fehlen |  | #3706–3713
+2026-11-16 11:33:00 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 3 Ereignisse fehlen |  | #3715–3717
+2026-11-16 11:33:00 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 4 Ereignisse fehlen |  | #3720–3723
+2026-11-16 11:33:02 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 11 Ereignisse fehlen |  | #3725–3735
+2026-11-16 11:33:02 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 6 Ereignisse fehlen |  | #3741–3746
+2026-11-16 11:33:02 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 15 Ereignisse fehlen |  | #3749–3763
+2026-11-16 11:33:04 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 3 Ereignisse fehlen |  | #3765–3767
+2026-11-16 11:33:04 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 1 Ereignisse fehlen |  | #3772–3772
+2026-11-16 11:33:04 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 110 Ereignisse fehlen |  | #3775–3884
+2026-11-16 11:33:06 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 35 Ereignisse fehlen |  | #3887–3921
+2026-11-16 11:33:06 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 2 Ereignisse fehlen |  | #3927–3928
+== ./system/2026-11-16.log
+2026-11-16 11:32:58 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-1r, Nachspielen von es-test.jsonl | 
+2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 5 Ereignisse fehlen |  | #3575–3579
+2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 97 Ereignisse fehlen |  | #3587–3683
+2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 11 Ereignisse fehlen |  | #3685–3695
+2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 5 Ereignisse fehlen |  | #3698–3702
+2026-11-16 11:33:00 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 8 Ereignisse fehlen |  | #3706–3713
+2026-11-16 11:33:00 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 3 Ereignisse fehlen |  | #3715–3717
+2026-11-16 11:33:00 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 4 Ereignisse fehlen |  | #3720–3723
+2026-11-16 11:33:02 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 11 Ereignisse fehlen |  | #3725–3735
+2026-11-16 11:33:02 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 6 Ereignisse fehlen |  | #3741–3746
+2026-11-16 11:33:02 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 15 Ereignisse fehlen |  | #3749–3763
+2026-11-16 11:33:04 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 3 Ereignisse fehlen |  | #3765–3767
+2026-11-16 11:33:04 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 1 Ereignisse fehlen |  | #3772–3772
+2026-11-16 11:33:04 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 110 Ereignisse fehlen |  | #3775–3884
+2026-11-16 11:33:06 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 35 Ereignisse fehlen |  | #3887–3921
+2026-11-16 11:33:06 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 2 Ereignisse fehlen |  | #3927–3928
+2026-11-16 11:36:07 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
+== Statistik
+{"gelesen": 41}

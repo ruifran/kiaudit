@@ -45,6 +45,13 @@ def sichern(pfad, daten):
     os.replace(tmp, pfad)
 
 
+def applescript_text(s):
+    """L4: AppleScript-Zeichenkette. json.dumps machte aus Umlauten \\u-Folgen, die AppleScript nicht kennt."""
+    s = s.replace("\\", "\\\\").replace('"', '\\"')
+    s = s.replace("\r", " ").replace("\n", " ")
+    return '"' + s + '"'
+
+
 def fehler(text):
     try:
         with open(FEHLERLOG, "a", encoding="utf-8") as f:
@@ -67,6 +74,8 @@ class Melder(object):
         self.puls_grenze = float(k.get("puls_alarm_minuten", 5)) * 60
         self.st = lade(a.stand)
         self.stand_pfad = a.stand
+        self.gesichert = json.dumps(self.st, sort_keys=True)  # L3: nur bei Änderung schreiben
+        self.schreibvorgaenge = 0
         self.offen = []          # noch nicht gemeldete Warnungszeilen
         self.letzte_meldung = 0.0
         self.letzte_runde = time.time()
@@ -89,7 +98,7 @@ class Melder(object):
                 subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
             else:
                 skript = 'display notification %s with title "KIAudit" subtitle %s' % (
-                    json.dumps(text[:240]), json.dumps(titel))
+                    applescript_text(text[:240]), applescript_text(titel))
                 subprocess.run(["/usr/bin/osascript", "-e", skript], stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, timeout=20)
         except Exception as e:
@@ -206,7 +215,11 @@ class Melder(object):
                 teil(jetzt)
             except Exception as e:
                 fehler("%s: %r" % (teil.__name__, e))
-        sichern(self.stand_pfad, self.st)
+        jetzt_json = json.dumps(self.st, sort_keys=True)
+        if jetzt_json != self.gesichert:
+            sichern(self.stand_pfad, self.st)
+            self.gesichert = jetzt_json
+            self.schreibvorgaenge += 1
 
 
 def main():

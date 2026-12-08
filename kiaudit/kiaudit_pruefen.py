@@ -10,6 +10,8 @@ Prüft jede Zeile aller roh/JJJJ-MM-TT.jsonl(.gz) in Datumsreihenfolge:
   - Hash jeder Zeile = sha256(Hash der Vorzeile + Zeile ohne h)
   - Kopfzeile jeder Datei verweist auf den letzten Hash der Vortagesdatei
   - Pausen ohne Puls (> 5 Min.) und gemeldete Lücken im ES-Strom
+  - Abbruch (2c): Eine unvollständige Zeile (Absturz, Stromausfall), auf die direkt ein
+    Eintrag "abbruch" folgt, ist kein Fehler. Die Kette läuft über die halbe Zeile hinweg.
   - Aufbewahrung (2b): Wurden alte Dateien gelöscht, darf die erste verbliebene
     Datei auf einen Hash verweisen, den der Daemon vor dem Löschen in einem
     Eintrag "aufbewahrung" festgehalten hat. Sonst fehlt der Anfang -> FEHLER.
@@ -75,10 +77,11 @@ def main():
     luecken = []
     starts = stopps = 0
     letzte_t = None
+    halb = None  # (datei, nr) einer unlesbaren Zeile; erlaubt, wenn direkt «abbruch» folgt
     for n in dateien:
         pfad = os.path.join(a.roh, n)
         oeffnen = gzip.open if n.endswith(".gz") else open
-        with oeffnen(pfad, "rt", encoding="utf-8") as f:
+        with oeffnen(pfad, "rt", encoding="utf-8", errors="replace") as f:
             for nr, zeile in enumerate(f, 1):
                 if not zeile.strip():
                     continue
@@ -87,9 +90,18 @@ def main():
                     rec = json.loads(zeile)
                     h = rec.pop("h")
                 except Exception:
-                    print("FEHLER %s:%d nicht lesbar" % (n, nr))
-                    fehler += 1
+                    if halb is not None:
+                        print("FEHLER %s:%d nicht lesbar" % halb)
+                        fehler += 1
+                    halb = (n, nr)
                     continue
+                if halb is not None:
+                    if rec.get("e") == "abbruch":
+                        print("INFO %s:%d unvollständige Zeile nach unsauberem Ende, als «abbruch» vermerkt" % halb)
+                    else:
+                        print("FEHLER %s:%d nicht lesbar" % halb)
+                        fehler += 1
+                    halb = None
                 if erste_zeile:
                     erste_zeile = False
                     v = rec.get("vorher")
@@ -126,6 +138,14 @@ def main():
                         print("HINWEIS %s:%d %d Min. ohne Ereignis mit Zeitstempel" % (n, nr, (t - letzte_t) // 60))
                     letzte_t = t
                 vorher = h
+
+    if halb is not None:
+        if halb[0] == dateien[-1]:
+            print("HINWEIS %s:%d letzte Zeile unvollständig (Daemon schreibt gerade oder wurde unsauber beendet)"
+                  % halb)
+        else:
+            print("FEHLER %s:%d nicht lesbar" % halb)
+            fehler += 1
 
     z = {}
     try:

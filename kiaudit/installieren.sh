@@ -1,9 +1,16 @@
 #!/bin/bash
 # KIAudit installieren oder aktualisieren (Phase 3)
 #
-#   cd ~/Downloads/'~:Claude-Test'/kiaudit-2b
+#   cd <frischer git clone>/kiaudit           # Ordner, in den kein Agent schreiben darf
 #   sudo bash installieren.sh                 # Installation, Schritt für Schritt
 #   sudo bash installieren.sh --nur-pruefen   # nur Voraussetzungen prüfen, nichts ändern
+#   sudo bash installieren.sh --pruefsumme <sha256 von PRUEFSUMMEN.sha256>
+#                                             # Prüfsumme automatisch vergleichen
+#
+# Sicherheit (Audit H2): Das Skript kopiert zuerst alle Dateien in einen Ordner, der nur root
+# gehört, prüft sie dort gegen PRUEFSUMMEN.sha256 und installiert nur aus dieser Kopie. Was danach
+# im Quellordner geändert wird, hat keine Wirkung mehr. Die Prüfsumme von PRUEFSUMMEN.sha256 selbst
+# vergleichst du mit einer unabhängigen Quelle (README auf GitHub, eigene Notiz).
 #
 # Jeder Schritt wird erklärt und erst nach Enter ausgeführt. Abbruch jederzeit mit Ctrl-C;
 # das Skript kann danach einfach neu gestartet werden (alle Schritte sind wiederholbar).
@@ -24,6 +31,16 @@ HOOK_ZEILE='[[ -r "/Library/Application Support/KIAudit/kiaudit.zsh" ]] && sourc
 DATEIEN=(kiaudit_daemon.py kiaudit_zusatz.py kiaudit_pruefen.py kiaudit_mitteilung.py kiaudit-starter.c
          kiaudit.zsh agenten.conf ch.kiaudit.daemon.plist ch.kiaudit.mitteilung.plist)
 NR=0
+NUR_PRUEFEN=0
+PRUEFSUMME_SOLL=""
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --nur-pruefen) NUR_PRUEFEN=1 ;;
+    --pruefsumme) shift; PRUEFSUMME_SOLL="${1:-}" ;;
+    *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 fett()    { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ok()      { printf '  \033[32m✓\033[0m %s\n' "$*"; }
@@ -50,6 +67,35 @@ echo "  Quelle:   $QUELLE"
 echo "  Benutzer: $BENUTZER (uid $UID_B), Home $HOME_B"
 
 # ---------------------------------------------------------------------------
+schritt "Dateien in einen root-eigenen Ordner kopieren und Prüfsummen vergleichen" \
+  "Alle Dateien kommen nach /private/var/root (nur root kann dort schreiben)." \
+  "Dort werden sie mit PRUEFSUMMEN.sha256 verglichen. Installiert wird nur aus dieser Kopie."
+[[ -f "$QUELLE/PRUEFSUMMEN.sha256" ]] || stopp "PRUEFSUMMEN.sha256 fehlt im Quellordner"
+KOPIE=$(mktemp -d /private/var/root/kiaudit-install.XXXXXX)
+trap 'rm -rf "$KOPIE"' EXIT
+for f in "${DATEIEN[@]}" PRUEFSUMMEN.sha256; do
+  [[ -f "$QUELLE/$f" && ! -L "$QUELLE/$f" ]] || stopp "Datei fehlt oder ist ein Symlink: $f"
+  cp "$QUELLE/$f" "$KOPIE/$f"
+done
+chown -R root:wheel "$KOPIE"; chmod 0700 "$KOPIE"; chmod 0644 "$KOPIE"/*
+for f in "${DATEIEN[@]}"; do
+  grep -qE "^[0-9a-f]{64}  $f\$" "$KOPIE/PRUEFSUMMEN.sha256" || stopp "$f steht nicht in PRUEFSUMMEN.sha256"
+done
+( cd "$KOPIE" && shasum -a 256 -c PRUEFSUMMEN.sha256 ) 2>&1 | sed "s/^/    /" || true
+( cd "$KOPIE" && shasum -a 256 -c -s PRUEFSUMMEN.sha256 ) || stopp "Prüfsummen stimmen nicht. Nichts installiert."
+ok "alle Dateien stimmen mit PRUEFSUMMEN.sha256 überein"
+SUMME_IST=$(shasum -a 256 "$KOPIE/PRUEFSUMMEN.sha256" | awk '{print $1}')
+echo "  SHA-256 von PRUEFSUMMEN.sha256: $SUMME_IST"
+if [[ -n $PRUEFSUMME_SOLL ]]; then
+  [[ $SUMME_IST == "$PRUEFSUMME_SOLL" ]] || stopp "PRUEFSUMMEN.sha256 weicht vom erwarteten Wert ab. Nichts installiert."
+  ok "entspricht dem erwarteten Wert"
+else
+  achtung "Vergleiche diesen Wert jetzt mit dem Wert im README auf GitHub (oder deiner Notiz)."
+  frage_ja "Stimmt der Wert überein?" || stopp "Abgebrochen, nichts installiert."
+fi
+QUELLE="$KOPIE"
+
+# ---------------------------------------------------------------------------
 schritt "Voraussetzungen prüfen (ändert nichts)" \
   "Geprüft werden: macOS-Version, eslogger, /usr/bin/python3 (Xcode-Lizenz), Compiler," \
   "codesign, terminal-notifier, Vollständigkeit und Syntax der Dateien."
@@ -72,10 +118,7 @@ for p in /opt/homebrew/bin/terminal-notifier /usr/local/bin/terminal-notifier; d
   [[ -x $p ]] && TN=$p && break
 done
 [[ -n $TN ]] && ok "terminal-notifier: $TN" || achtung "terminal-notifier fehlt: Mitteilungen kommen dann ohne Klick-Aktion (osascript)"
-for f in "${DATEIEN[@]}"; do
-  [[ -f "$QUELLE/$f" ]] || stopp "Datei fehlt: $f"
-done
-ok "alle ${#DATEIEN[@]} Dateien vorhanden"
+ok "alle ${#DATEIEN[@]} Dateien vorhanden (geprüfte Kopie)"
 /usr/bin/python3 -I -B -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$QUELLE/agenten.conf" \
   && ok "agenten.conf ist gültiges JSON" || stopp "agenten.conf ist kein gültiges JSON"
 for f in kiaudit_daemon.py kiaudit_zusatz.py kiaudit_pruefen.py kiaudit_mitteilung.py; do
@@ -90,9 +133,8 @@ ok "plists gültig"
 if [[ -e $ZIEL && $(stat -f %u "$ZIEL") != 0 ]]; then
   stopp "$ZIEL gehört nicht root. Bitte prüfen (wer hat den Ordner angelegt?), nichts geändert."
 fi
-INSTALLIERT=0
-[[ -f $BIN/kiaudit_daemon.py ]] && INSTALLIERT=1 && achtung "KIAudit ist schon installiert: das wird eine Aktualisierung"
-[[ ${1:-} == "--nur-pruefen" ]] && { fett "Prüfung abgeschlossen, nichts verändert."; exit 0; }
+if [[ -f $BIN/kiaudit_daemon.py ]]; then achtung "KIAudit ist schon installiert: das wird eine Aktualisierung"; fi
+[[ $NUR_PRUEFEN == 1 ]] && { fett "Prüfung abgeschlossen, nichts installiert (die Prüfkopie wird gelöscht)."; exit 0; }
 
 # ---------------------------------------------------------------------------
 schritt "Laufende KIAudit-Teile anhalten (nur bei Aktualisierung)" \
@@ -207,10 +249,13 @@ schritt "Daemon starten und prüfen" \
   "launchctl bootstrap startet ch.kiaudit.daemon (läuft ab jetzt bei jedem Systemstart)." \
   "Danach 20 s warten und prüfen: läuft der Daemon, läuft eslogger, steht «Daemon gestartet» im Protokoll."
 launchctl bootstrap system "$D_PLIST"
-for i in $(seq 20); do sleep 1; printf '.'; done; echo
+for _ in $(seq 20); do sleep 1; printf '.'; done; echo
 HEUTE=$(date +%Y-%m-%d)
 FEHLER=0
-if launchctl print "system/$D_LABEL" 2>/dev/null | grep -q "state = running"; then ok "Daemon läuft"; else achtung "Daemon läuft nicht"; FEHLER=1; fi
+# L6: Ausgabe zuerst speichern. «launchctl print | grep -q» kann mit pipefail fälschlich scheitern,
+# weil grep -q früh beendet und launchctl dann SIGPIPE erhält.
+D_STATUS=$(launchctl print "system/$D_LABEL" 2>/dev/null || true)
+if [[ $D_STATUS == *"state = running"* ]]; then ok "Daemon läuft"; else achtung "Daemon läuft nicht"; FEHLER=1; fi
 if pgrep -x eslogger >/dev/null; then ok "eslogger läuft"; else achtung "eslogger läuft nicht"; FEHLER=1; fi
 if grep -q "Daemon gestartet" "$LOGS/system/$HEUTE.log" 2>/dev/null; then ok "«Daemon gestartet» im Protokoll"; else achtung "keine Startzeile im Protokoll"; FEHLER=1; fi
 if grep -q "eslogger beendet" "$LOGS/system/$HEUTE.log" 2>/dev/null; then
