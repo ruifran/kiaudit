@@ -51,7 +51,8 @@ es2: 5
 2026-11-16 20:01:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 47, luecke_ereignisse 0 | 
 2026-11-16 20:01:00 | INFO | KIAudit | Daemon | Tagesbericht erstellt | claude-desktop: 4 Dateien, 1 Programm; 0 Warnungen | tagesbericht/2026-11-16.md
 2026-11-16 20:05:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
-2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-2, Nachspielen von es2.jsonl | 
+2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-3, Nachspielen von es2.jsonl | 
+2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Überwachung unterbrochen: 14 Min. nicht aktiv (Daemon gestoppt oder Mac aus) | seit 2026-11-16 20:05:01 | 
 2026-11-16 20:30:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 0, luecke_ereignisse 0 | 
 2026-11-16 20:36:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
 
@@ -131,6 +132,8 @@ Zeitraum: 15.11.2026 20:00 bis 16.11.2026 20:00
 
 Kurz: claude-desktop: 4 Dateien, 1 Programm; 0 Warnungen
 
+Überwachung: lückenlos
+
 ## Agenten
 
 **claude-desktop**: 5 Zeilen (0 WARNUNG, 1 HINWEIS)
@@ -182,7 +185,7 @@ HINWEIS 2026-11-16.jsonl:88 40 Min. ohne Ereignis mit Zeitstempel
 HINWEIS 2026-11-16.jsonl:90 30 Min. ohne Ereignis mit Zeitstempel
 HINWEIS 2026-11-16.jsonl:94 30 Min. ohne Ereignis mit Zeitstempel
 HINWEIS 2026-11-16.jsonl:101 14 Min. ohne Ereignis mit Zeitstempel
-1 Dateien, 110 Zeilen, 1 Starts, 2 Stopps, letzter Hash …
+1 Dateien, 111 Zeilen, 1 Starts, 2 Stopps, letzter Hash …
 Kette intakt.
 == Passwort/Token im Klartext?
 nein

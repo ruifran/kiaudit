@@ -82,8 +82,8 @@ KIAudit runs as root. Install it only from a folder that no AI agent can write t
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-2:
-   `dc8985d3455ae77e5541a8e97d697340194b6ac8d3398510eda784f1f90d6295`
+   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-3:
+   `bc1a62f3cd13fff4f15d95ba24d30259505d1284a9f5eb3b2749dd7ec172269b`
 3. Dry run, changes nothing:
    ```sh
    sudo bash installieren.sh --nur-pruefen
@@ -108,8 +108,8 @@ bash tests/alle_tests.sh
 - Three real `eslogger` recordings, reduced and anonymised (`tests/aufnahmen/`), are replayed and compared with
   reference output (`tests/erwartet/`). The reduced recordings produce exactly the same logs as the originals.
 - Synthetic core cases, the 2b features (zsh matching, inventory, daily report, retention), and one case per audit
-  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus six cases from
-  the external review in version 2c-2 ([docs/review-2026-12.md](docs/review-2026-12.md)).
+  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus 13 cases from
+  the external reviews in versions 2c-2 and 2c-3 ([docs/review-2026-12.md](docs/review-2026-12.md)).
 - A synthetic load test (`tests/lasttest.py`) checks throughput and that the process tree stays bounded. It does
   not replace a trial run on a real Mac.
 

@@ -181,6 +181,10 @@ else
   ok "Starter installiert"
   STARTER_NEU=1
 fi
+# 2c-3: Signatur des installierten Starters prüfen (auch wenn er nicht neu gebaut wurde)
+codesign --verify --strict "$BIN/kiaudit-starter" 2>/dev/null \
+  || stopp "Signatur von kiaudit-starter ungültig. Installation abgebrochen."
+ok "Signatur von kiaudit-starter gültig"
 
 # ---------------------------------------------------------------------------
 schritt "Programme, Konfiguration und launchd-Dateien kopieren" \

@@ -46,7 +46,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-2"
+VERSION = "2c-3"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -120,6 +120,17 @@ def feld(s):
     return s.replace("|", "¦").replace("\n", "\\n").replace("\r", "\\r")
 
 
+AUSFALL_AB = 120  # Sekunden ohne Rohzeile vor einem Start, ab denen eine Unterbrechung gemeldet wird
+
+
+def dauer_text(minuten):
+    if minuten < 60:
+        return "%d Min." % minuten
+    if minuten < 1440:
+        return "%d h %d Min." % (minuten // 60, minuten % 60)
+    return "%d T %d h" % (minuten // 1440, (minuten % 1440) // 60)
+
+
 def datei_pfad(obj):
     if not isinstance(obj, dict):
         return None
@@ -132,6 +143,7 @@ def proc_infos(proc):
     pid = at.get("pid")
     return {
         "pid": pid,
+        "pv": at.get("pidversion"),  # 2c-3: Version der pid, ändert sich bei fork und exec
         "pp": proc.get("ppid"),
         "rp": rt.get("pid", pid),
         "x": (proc.get("executable") or {}).get("path", "") or "",
@@ -325,14 +337,15 @@ class Prozessbaum(object):
     def __init__(self, nachschlagen):
         self.k = {}
         self.nachschlagen = nachschlagen
+        self.versionswechsel = 0  # 2c-3: Knoten ersetzt, weil fork/exec/exit verpasst wurde
 
-    def _neu(self, pid, ppid, exe, sid, tid, jetzt):
+    def _neu(self, pid, ppid, exe, sid, tid, jetzt, pv=None):
         par = self.k.get(ppid)
         # sp/sx: Elternprozess beim Start (bleibt, wenn der Prozess später an launchd fällt)
         # sa: Agent des Elternprozesses beim Start (setzt der Daemon), rp: responsible pid
         n = {"ppid": ppid, "exe": exe or "", "sid": sid, "tid": tid,
              "agent": None, "args": "", "t": jetzt, "sp": ppid,
-             "sx": par["exe"] if par is not None else "", "sa": None, "rp": None}
+             "sx": par["exe"] if par is not None else "", "sa": None, "rp": None, "pv": pv}
         if par is not None and par["agent"]:
             n["agent"] = par["agent"]
         self.k[pid] = n
@@ -343,8 +356,17 @@ class Prozessbaum(object):
         if pid is None:
             return None
         n = self.k.get(pid)
+        pv = i.get("pv")
+        if n is not None and pv is not None and n.get("pv") is not None and pv != n["pv"]:
+            # 2c-3: gleiche pid, andere Version, ohne dass fork oder exec gesehen wurde (Lücke): ein anderer
+            # Prozess. Nicht das Agenten-Label des alten Eintrags übernehmen.
+            self.versionswechsel += 1
+            del self.k[pid]
+            n = None
         if n is None:
-            return self._neu(pid, i["pp"], i["x"], i["sid"], i["tid"], jetzt)
+            return self._neu(pid, i["pp"], i["x"], i["sid"], i["tid"], jetzt, pv)
+        if pv is not None:
+            n["pv"] = pv
         if i["x"] and n["exe"] != i["x"]:
             n["exe"], n["sid"], n["tid"] = i["x"], i["sid"], i["tid"]
         if i["pp"] is not None:
@@ -360,7 +382,7 @@ class Prozessbaum(object):
         if pid is None:
             return None
         self.k.pop(pid, None)
-        return self._neu(pid, kind["pp"], kind["x"], kind["sid"], kind["tid"], jetzt)
+        return self._neu(pid, kind["pp"], kind["x"], kind["sid"], kind["tid"], jetzt, kind.get("pv"))
 
     def exec(self, vorher, ziel, args, jetzt):
         n = self.merke(vorher, jetzt)
@@ -368,6 +390,8 @@ class Prozessbaum(object):
             return None
         n["exe"], n["sid"], n["tid"] = ziel["x"], ziel["sid"], ziel["tid"]
         n["args"] = args
+        if ziel.get("pv") is not None:
+            n["pv"] = ziel["pv"]  # exec erhöht die Version (gemessen in den Aufnahmen)
         return n
 
     def exit(self, pid):
@@ -418,6 +442,7 @@ class Roh(object):
         self.h = "0" * 64
         self.meldungen = []
         self.bytes_heute = 0
+        self.letzter_eintrag = None  # 2c-3: letzte vollständige Zeile vor dem Start (für die Ausfallzeit)
         mache_ordner(ordner, live)
         self._letzten_hash_laden()
 
@@ -454,7 +479,9 @@ class Roh(object):
                 if not z.strip():
                     continue
                 try:
-                    hashes.append(json.loads(z.decode("utf-8"))["h"])
+                    rec = json.loads(z.decode("utf-8"))
+                    hashes.append(rec["h"])
+                    self.letzter_eintrag = rec
                 except Exception:
                     pass
             if halb is not None:
@@ -835,6 +862,8 @@ def schreibe_json_atomar(pfad, daten, live):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(daten, f)
+        f.flush()
+        os.fsync(f.fileno())  # 2c-3
     if live:
         try:
             os.chown(tmp, 0, 0)
@@ -897,6 +926,7 @@ class Daemon(object):
         self.w_loesch = int(s.get("warnung_loeschungen_pro_agent_und_minute", 50))
         self.w_gesamt = int(s.get("speicher_gesamt_warnung_mb", 2048)) * 1024 * 1024
         self.w_tag = int(s.get("roh_pro_tag_warnung_mb", 200)) * 1024 * 1024
+        self.w_warnungen = int(s.get("warnungen_log_hinweis_mb", 20)) * 1024 * 1024
         self.anstieg_faktor = float(s.get("anstieg_faktor", 10))
         self.anstieg_min = int(s.get("anstieg_mindestens_pro_10min", 2000))
 
@@ -909,6 +939,27 @@ class Daemon(object):
         for stufe, text in self.roh.meldungen:
             self.les.system(ts, stufe, text)
             self.roh.schreibe({"e": "meldung", "stufe": stufe, "text": text}, ts)
+        self.ausfall_melden(ts)
+
+    def ausfall_melden(self, ts):
+        """2c-3: Wie lange lief KIAudit nicht? Abstand zur letzten Rohzeile vor dem Start.
+
+        Nach einem sauberen Stopp (Mac ausgeschaltet, Daemon angehalten) INFO, sonst HINWEIS. Der Ruhezustand ist
+        hier nicht betroffen: Dabei läuft der Daemon weiter und startet nicht neu."""
+        rec = self.roh.letzter_eintrag
+        if not rec:
+            return
+        t0 = es_zeit(rec.get("t", ""))
+        if t0 is None or ts - t0 < AUSFALL_AB:
+            return
+        minuten = int((ts - t0) // 60)
+        sauber = rec.get("e") == "stopp"
+        self.roh.schreibe({"e": "ausfall", "von": rec.get("t"), "min": minuten, "sauber": sauber}, ts)
+        if sauber:
+            text = "Überwachung unterbrochen: %s nicht aktiv (Daemon gestoppt oder Mac aus)" % dauer_text(minuten)
+        else:
+            text = "Überwachung unterbrochen: %s nicht aktiv (nicht sauber beendet)" % dauer_text(minuten)
+        self.les.system(ts, "INFO" if sauber else "HINWEIS", text, "seit " + zeit_lokal(t0))
 
     def stopp(self, ts, grund):
         self.zsh.takt(ts, ende=True)
@@ -1019,6 +1070,14 @@ class Daemon(object):
         if self.roh.bytes_heute > self.w_tag and self.einmal(heute, "speicher", "tag"):
             self.meldung(ts, "WARNUNG", "Speicher: Rohprotokoll heute %d MB (Grenze %d MB)"
                          % (self.roh.bytes_heute // 1048576, self.w_tag // 1048576), "roh/%s.jsonl" % heute)
+        # 2c-3: WARNUNGEN.log wird nie gekürzt; wird sie gross, ist sie kaum noch lesbar
+        try:
+            w = os.path.getsize(os.path.join(self.logs, "WARNUNGEN.log"))
+        except OSError:
+            w = 0
+        if w > self.w_warnungen and self.einmal(heute, "speicher", "warnungen"):
+            self.meldung(ts, "HINWEIS", "WARNUNGEN.log ist %d MB gross (Hinweis ab %d MB). Alte Einträge von Hand "
+                         "archivieren." % (w // 1048576, self.w_warnungen // 1048576), "WARNUNGEN.log")
         for typ, n in self.zaehler.items():
             m = self.mittel.get(typ)
             if m is not None and n > self.anstieg_min and n > self.anstieg_faktor * max(m, 1.0) \
@@ -1040,7 +1099,7 @@ class Daemon(object):
         k = {"e": "kennzahlen", "ereignisse_10min": sum(self.zaehler.values()),
              "gelesen": self.statistik["gelesen"], "behalten": self.statistik["behalten"],
              "luecke_ereignisse": self.statistik["luecke_ereignisse"], "baum": len(self.baum.k),
-             "agent_pfade": len(self.agent_pfade), "zsh_offen": len(self.zsh.offen), "zsh_es": len(self.zsh.es)}
+             "agent_pfade": len(self.agent_pfade), "versionswechsel": self.baum.versionswechsel, "zsh_offen": len(self.zsh.offen), "zsh_es": len(self.zsh.es)}
         if self.kennzahlen_live is not None:
             try:
                 k.update(self.kennzahlen_live())
@@ -1102,7 +1161,11 @@ class Daemon(object):
             return
         if seq == vorher + 1:
             return
-        if seq <= vorher:
+        if seq == vorher:
+            # 2c-3: dieselbe Nummer zweimal ist kein Neubeginn des Zählers, nur zählen
+            self.statistik["seq_doppelt"] += 1
+            return
+        if seq < vorher:
             self.meldung(ts, "HINWEIS", "ES-Zähler neu begonnen (eslogger neu gestartet?), vorher %d, jetzt %d"
                          % (vorher, seq), ident="#%d" % seq)
             self.roh.schreibe({"e": "seq_neu", "vorher": vorher, "jetzt": seq}, ts)

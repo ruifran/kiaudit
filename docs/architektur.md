@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: Version 2c-2. Englische Kurzfassung im [README](../README.md).
+Stand: Version 2c-3. Englische Kurzfassung im [README](../README.md).
 
 KIAudit protokolliert auf einem Mac, was KI-Agenten tun: Dateiänderungen, Programmstarts, Hintergrundobjekte,
 Änderungen an ihrer eigenen Konfiguration. Dazu kommen ein Inventar der Hintergrundprozesse und alle im Terminal
@@ -48,6 +48,9 @@ Ad-hoc-Signatur hängt am Programminhalt. `installieren.sh` baut den Starter dar
    `global_seq_num` wird vorher per Regex gelesen, die Lückenprüfung umfasst also den ganzen Strom.
 3. `fork`/`exit` pflegen einen Prozessbaum im Speicher. Beim Start wird er aus `ps` und libproc gefüllt. Jeder
    Knoten merkt sich den Elternprozess beim Start und dessen Agenten, auch wenn der Prozess später an launchd fällt.
+   Jeder Knoten trägt die `pidversion` aus dem `audit_token` (2c-3). `exec` erhöht sie (gemessen). Kommt ein
+   Ereignis mit bekannter pid, aber anderer Version, ohne dass `fork` oder `exec` gesehen wurde (nach einer Lücke),
+   gilt es als neuer Prozess und erbt nicht das Agenten-Label des alten.
 4. Eigene Prozesse (Daemon, eslogger, `ps`/`lsof`/`launchctl` des Inventars und deren Kinder) werden verworfen.
    Endet ein solcher Prozess, wird seine pid wieder freigegeben (2c, Befund H1).
 5. Zuordnung pro Ereignis, in dieser Reihenfolge:
@@ -156,7 +159,12 @@ berechnen. Echten Schutz bringt erst eine Kopie ausserhalb des Macs (z.B. Syslog
 
 ## Wächter
 
-- Lücke in `global_seq_num` → WARNUNG; Zähler-Neubeginn → HINWEIS; eslogger endet → WARNUNG und Neustart.
+- Lücke in `global_seq_num` → WARNUNG; Zähler-Neubeginn → HINWEIS; dieselbe Nummer zweimal → nur gezählt
+  (`seq_doppelt`, 2c-3); eslogger endet → WARNUNG und Neustart.
+- Neustart des Daemons nach mehr als 2 Min. ohne Rohzeile → «Überwachung unterbrochen: X Min.» (2c-3), INFO nach
+  sauberem Stopp (Mac aus, Daemon angehalten), HINWEIS nach Absturz. Der Ruhezustand löst das nicht aus, weil der
+  Daemon dabei weiterläuft.
+- `WARNUNGEN.log` grösser als `warnungen_log_hinweis_mb` (20 MB) → HINWEIS, einmal pro Tag (2c-3).
 - 100 Ereignisse ohne `global_seq_num` in Folge → WARNUNG «Lückenprüfung ausgesetzt» (2c, M6).
 - Massenänderung ≥ 500 pro Minute, Massenlöschung ≥ 50 pro Minute und Agent → WARNUNG.
 - Agent schreibt einen heiklen Pfad → WARNUNG (eine pro Agent, Bereich und Minute, 2c) oder registriert ein
@@ -179,6 +187,7 @@ Systemprotokoll:
 | `gelesen`, `behalten` | Summen seit dem Start |
 | `luecke_ereignisse` | Summe der fehlenden `global_seq_num` seit dem Start |
 | `baum`, `agent_pfade`, `zsh_offen`, `zsh_es` | Grösse der Strukturen im Speicher |
+| `versionswechsel` | Knoten, die wegen anderer `pidversion` ersetzt wurden (2c-3) |
 | `rss_max_mb`, `cpu_s` | höchster Speicherbedarf und verbrauchte CPU-Zeit des Daemons (nur live) |
 | `warteschlange` | Zeilen, die auf die Auswertung warten (nur live, höchstens 20'000) |
 
@@ -217,6 +226,9 @@ Ausgewertet wird in der Hauptschleife, weil dafür der Prozessbaum nötig ist.
 ## Tagesbericht und Mitteilungen
 
 - Tagesbericht täglich ab 20:00 (nachgeholt, wenn der Mac schlief), nur an Tagen mit Agenten-Aktivität.
+- Kopfzeile «Überwachung» (2c-3): «lückenlos» oder «mit Lücken: …» (Lücken mit Anzahl fehlender Ereignisse,
+  Unterbrechungen nach Absturz, eslogger-Neustarts, ausgesetzte Lückenprüfung). Zeiten, in denen der Mac aus war,
+  stehen in Klammern und gelten nicht als Lücke. Bei Lücken steht das auch in der Kurzfassung der Mitteilung.
 - `kiaudit_mitteilung.py` läuft als Benutzer: neue Warnungen (gebündelt, höchstens jede Minute), neuer
   Tagesbericht, Daemon schreibt seit 5 Min. nicht mehr. Über `terminal-notifier`, sonst `osascript`.
   Der Zustand wird nur bei Änderung gespeichert (2c, L3).

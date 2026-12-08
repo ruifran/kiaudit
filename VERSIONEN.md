@@ -7,6 +7,7 @@
 | 05.12.2026 | `414cf16` | README: Versionen mit Commits statt Tags |
 | 05.12.2026 | `a5f2c4a` | README vereinheitlicht |
 | 08.12.2026 | `9e9abb3` | KIAudit 2c-1r: Audit-Korrekturen, anonymisierte Testdaten, Dokumentation, GPL-3.0 |
-| 08.12.2026 | (dieser Commit) | KIAudit 2c-2: Korrekturen aus dem externen Review (Claude Code, zsh-Datei, Kennzahlen, Lasttest) |
+| 08.12.2026 | `1623726` | KIAudit 2c-2: Korrekturen aus dem externen Review (Claude Code, zsh-Datei, Kennzahlen, Lasttest) |
+| 08.12.2026 | (dieser Commit) | KIAudit 2c-3: Verbesserungen aus der zweiten Review-Runde (pidversion, Unterbrechungen, Tagesbericht, fsync) |
 
 Ab 2c-1r stehen die Einzelheiten jeder Version in [CHANGELOG.md](CHANGELOG.md). Neue Versionen: dort beschreiben und hier eine Zeile ergänzen.

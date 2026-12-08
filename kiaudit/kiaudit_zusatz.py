@@ -75,6 +75,8 @@ def schreibe_text_atomar(pfad, text, live):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
+        f.flush()
+        os.fsync(f.fileno())  # 2c-3: sonst kann nach Stromausfall eine leere Datei übrig bleiben
     H.rechte(tmp, live)
     os.rename(tmp, pfad)
 
@@ -908,6 +910,42 @@ SAMMEL_X_RE = re.compile(r"^Sammel: (\d+)× gestartet$")
 DATEI_AKTIONEN = ("angelegt", "geändert", "gelöscht", "umbenannt", "heruntergeladen", "überschrieben", "kopiert")
 
 
+LUECKE_RE = re.compile(r"Lücke im ES-Strom: (\d+) Ereignisse")
+
+
+def ueberwachung_text(system):
+    """2c-3: eine Zeile, ob die Überwachung im Zeitraum vollständig war (aus den Zeilen des Systemprotokolls)."""
+    luecken = fehlend = neustarts = unterbrochen = ausgesetzt = pausen = 0
+    for z in system:
+        m = LUECKE_RE.match(z[4])
+        if m:
+            luecken += 1
+            fehlend += int(m.group(1))
+        elif z[4].startswith("Lückenprüfung ausgesetzt"):
+            ausgesetzt += 1
+        elif z[4].startswith("eslogger beendet"):
+            neustarts += 1
+        elif z[4].startswith("Überwachung unterbrochen"):
+            # nach sauberem Stopp (INFO): Mac aus oder Daemon angehalten, keine Lücke im engeren Sinn
+            if z[1] == "INFO":
+                pausen += 1
+            else:
+                unterbrochen += 1
+    teile = []
+    if luecken:
+        teile.append("%d Lücke%s (%d Ereignisse fehlen)" % (luecken, "" if luecken == 1 else "n", fehlend))
+    if unterbrochen:
+        teile.append("%d× unterbrochen" % unterbrochen)
+    if neustarts:
+        teile.append("%d× eslogger neu gestartet" % neustarts)
+    if ausgesetzt:
+        teile.append("Lückenprüfung ausgesetzt")
+    pause = " (%d× aus: Mac aus oder Daemon gestoppt)" % pausen if pausen else ""
+    if not teile:
+        return "lückenlos" + pause
+    return "mit Lücken: " + ", ".join(teile) + pause + " (Einzelheiten unter «KIAudit selbst»)"
+
+
 def tagesbericht(logs, von, bis):
     """-> (markdown, aktiv, kurztext)"""
     tage = []
@@ -969,7 +1007,7 @@ def tagesbericht(logs, von, bis):
             if z[1] == "HINWEIS":
                 hinweise.append(z)
             if z[4].startswith("Daemon") or z[4].startswith("Lücke") or z[4].startswith("Aufbewahrung") \
-                    or z[4].startswith("eslogger"):
+                    or z[4].startswith("eslogger") or z[4].startswith("Überwachung"):
                 system.append(z)
         for z in _zeilen_lesen(os.path.join(logs, "terminal", tag + ".log"), von, bis):
             if z[3].startswith("zsh-Hook"):
@@ -987,6 +1025,8 @@ def tagesbericht(logs, von, bis):
     L.append("# KIAudit Tagesbericht %s\n" % time.strftime("%d.%m.%Y", time.localtime(bis)))
     L.append("Zeitraum: %s bis %s\n" % (time.strftime("%d.%m.%Y %H:%M", time.localtime(von)),
                                          time.strftime("%d.%m.%Y %H:%M", time.localtime(bis))))
+    ueberwachung = ueberwachung_text(system)
+    L.append("Überwachung: %s\n" % ueberwachung)
     kurz_teile = []
     L.append("## Agenten\n")
     if not agenten:
@@ -1044,6 +1084,8 @@ def tagesbericht(logs, von, bis):
         L.append("Keine Starts, Stopps oder Lücken.")
     kurz = "; ".join(kurz_teile) if kurz_teile else "keine Agenten-Aktivität"
     kurz += "; %d Warnung%s" % (len(warnungen), "" if len(warnungen) == 1 else "en")
+    if not ueberwachung.startswith("lückenlos"):
+        kurz += "; Überwachung mit Lücken"
     L.insert(2, "Kurz: %s\n" % kurz)
     return "\n".join(L) + "\n", aktiv, kurz
 
