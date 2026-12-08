@@ -47,7 +47,9 @@ mittel.
 | Eigene Hilfsprozesse freigeben | vollständig | H1 |
 | Elternteil beim Start merken (Prozess fällt später an launchd) | vollständig | Felder `sp`, `sx`, `sa` |
 | Zuordnung über *responsible process* | vollständig | `zuordnen`, Schritt 2 |
-| PID-Wiederverwendung bei **verpasstem** `fork` oder `exit` | vollständig (2c-3) | Knoten tragen `pidversion`; `exec` erhöht sie (in den Aufnahmen gemessen: 13 von 13). Andere Version ohne `fork`/`exec` → neuer Knoten. |
+| PID-Wiederverwendung bei **verpasstem** `fork` oder `exit` | vollständig (2c-3, 2c-4) | Knoten tragen `pidversion`; `exec` erhöht sie (in den Aufnahmen gemessen: 13 von 13). Andere Version ohne `fork`/`exec` → neuer Knoten, seit 2c-4 nur, wenn auch Programm oder Elternprozess abweichen (fehlgeschlagener `exec` erhöht die Version auch). |
+| Claude Code (native) nicht als Claude Desktop | vollständig (2c-4) | Gleiche Team-ID; Desktop nur noch über Signing-ID oder App-Pfad, CLI-Label geht vor, Muster mit Signing-ID. |
+| Datei des Agenten umbenannt | vollständig (2c-4) | Urheber wandert zum neuen Namen, alter Name wird vergessen. |
 | Start über launchd (`open`, `launchctl submit`) | **fehlt** | Als Grenze dokumentiert, Messung offen (`messungen.md`). |
 | Unsichere Zuordnung kennzeichnen | vollständig, ohne Zahlen | «Benutzer/claude-desktop?» (Computer Use), «unbekannt» mit HINWEIS «möglicher neuer Agent». Vertrauenswerte als Zahlen: **nicht sinnvoll**. |
 
@@ -76,10 +78,11 @@ mittel.
 
 | Thema | Stand |
 |---|---|
-| Echte Aufnahmen, synthetische Kernfälle, 20 Audit- und Review-Fälle, Lasttest | vollständig |
+| Echte Aufnahmen, synthetische Kernfälle, 36 Audit- und Review-Fälle, Lasttest | vollständig |
 | PID-Wiederverwendung mit verpasstem `exit` | vollständig (2c-3, R4) |
 | Verstümmelte Ausgaben von `ps`, `lsof`, `launchctl` | vollständig (2c-3, R8) |
 | Doppelte `global_seq_num` | vollständig (2c-3, R5; vorher fälschlich «Zähler neu begonnen») |
+| Korrekturen aus Review 3 | vollständig (2c-4, R9–R15; jeder Fall scheitert gegen 2c-3) |
 | Lasttest ohne Vorfilter | fehlt |
 | Echter eslogger, Installer, Starter | geplant (Phase 3 und 6, nur auf dem Mac) |
 
@@ -88,6 +91,13 @@ mittel.
 - `fsync` beim atomaren Schreiben (`schreibe_text_atomar`, `schreibe_json_atomar`).
 - `codesign --verify --strict` für den Starter im Installer.
 - HINWEIS, wenn `WARNUNGEN.log` grösser als 20 MB wird.
+
+## Korrekturen 2c-4 (dritte Runde)
+
+- Protokollordner: Prüfung auf Symlink, Besitzer, Austausch und Rechte des Elternordners (Daemon und Installer).
+- Absturz kurz nach Mitternacht ergibt keine falsche WARNUNG «Hash fehlt» mehr.
+- zsh-Transportdatei: muss dem Benutzer gehören und darf nur einen Namen haben (kein Hardlink).
+- Uhr beim Neustart zurückgestellt → HINWEIS statt keiner Meldung.
 
 ## Offen
 

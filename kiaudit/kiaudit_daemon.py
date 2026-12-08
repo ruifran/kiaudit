@@ -37,6 +37,7 @@ import queue
 import re
 import resource
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -46,7 +47,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-3"
+VERSION = "2c-4"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -337,7 +338,8 @@ class Prozessbaum(object):
     def __init__(self, nachschlagen):
         self.k = {}
         self.nachschlagen = nachschlagen
-        self.versionswechsel = 0  # 2c-3: Knoten ersetzt, weil fork/exec/exit verpasst wurde
+        self.versionswechsel = 0  # 2c-3: andere pidversion ohne fork/exec (auch fehlgeschlagener exec)
+        self.prozess_ersetzt = 0  # 2c-4: davon als anderer Prozess behandelt (Programm oder Eltern weichen ab)
 
     def _neu(self, pid, ppid, exe, sid, tid, jetzt, pv=None):
         par = self.k.get(ppid)
@@ -358,11 +360,16 @@ class Prozessbaum(object):
         n = self.k.get(pid)
         pv = i.get("pv")
         if n is not None and pv is not None and n.get("pv") is not None and pv != n["pv"]:
-            # 2c-3: gleiche pid, andere Version, ohne dass fork oder exec gesehen wurde (Lücke): ein anderer
-            # Prozess. Nicht das Agenten-Label des alten Eintrags übernehmen.
+            # 2c-3: gleiche pid, andere Version, ohne dass fork oder exec gesehen wurde.
+            # 2c-4: Auch ein fehlgeschlagener oder abgelehnter exec erhöht die Version, ohne Ereignis (Apple-Forum
+            # 759939). Darum nur dann ein anderer Prozess, wenn auch Programm oder Elternprozess abweichen.
             self.versionswechsel += 1
-            del self.k[pid]
-            n = None
+            anderes_prog = bool(i["x"]) and bool(n["exe"]) and i["x"] != n["exe"]
+            anderer_elter = i["pp"] is not None and n["ppid"] is not None and i["pp"] != n["ppid"]
+            if anderes_prog or anderer_elter:
+                self.prozess_ersetzt += 1
+                del self.k[pid]
+                n = None
         if n is None:
             return self._neu(pid, i["pp"], i["x"], i["sid"], i["tid"], jetzt, pv)
         if pv is not None:
@@ -466,6 +473,7 @@ class Roh(object):
         dateien = self._dateien()
         hashes = []      # Hashes der letzten Datei, in Reihenfolge
         halb = None      # M4: unvollständige letzte Zeile (Absturz, Stromausfall)
+        kopf_vorher = None  # 2c-4: letzter Hash der Vordatei (steht in der Kopfzeile)
         if dateien:
             try:
                 zeilen = self._zeilen_lesen(dateien[-1])
@@ -482,6 +490,8 @@ class Roh(object):
                     rec = json.loads(z.decode("utf-8"))
                     hashes.append(rec["h"])
                     self.letzter_eintrag = rec
+                    if rec.get("e") == "kopf":
+                        kopf_vorher = rec.get("vorher")
                 except Exception:
                     pass
             if halb is not None:
@@ -500,10 +510,12 @@ class Roh(object):
                                    % (dateien[-1], len(halb))))
         z = lade_json(self.zustand_pfad)
         if z.get("h") and z["h"] != self.h:
-            if z["h"] in hashes:
+            if z["h"] in hashes or (kopf_vorher and z["h"] == kopf_vorher):
                 # M4: Zustand wird nur jede Minute gesichert. Liegt er weiter vorne in derselben Kette,
                 # wurde der Daemon nicht sauber beendet; das Protokoll ist nicht verändert.
-                hinter = len(hashes) - 1 - hashes.index(z["h"])
+                # 2c-4: Absturz kurz nach Mitternacht: der gesicherte Hash ist der letzte der Vordatei und steht
+                # hier nur als «vorher» in der Kopfzeile.
+                hinter = len(hashes) - 1 - hashes.index(z["h"]) if z["h"] in hashes else len(hashes)
                 self.meldungen.append(("HINWEIS", "Daemon wurde nicht sauber beendet (Absturz, Stromausfall?): "
                                        "%d Rohzeilen nach dem letzten gesicherten Zustand, Kette intakt." % hinter))
             else:
@@ -929,6 +941,9 @@ class Daemon(object):
         self.w_warnungen = int(s.get("warnungen_log_hinweis_mb", 20)) * 1024 * 1024
         self.anstieg_faktor = float(s.get("anstieg_faktor", 10))
         self.anstieg_min = int(s.get("anstieg_mindestens_pro_10min", 2000))
+        # 2c-4: Protokollordner gegen Austausch prüfen (live: root). None = keine Prüfung (Nachspielen).
+        self.ordner_uid = 0 if live else None
+        self.ordner_inode = None
 
     # ---------- Start / Stopp / Takt ----------
     def start(self, ts, ereignisse, info=""):
@@ -940,6 +955,44 @@ class Daemon(object):
             self.les.system(ts, stufe, text)
             self.roh.schreibe({"e": "meldung", "stufe": stufe, "text": text}, ts)
         self.ausfall_melden(ts)
+        self.ordner_pruefen(ts)
+
+    def ordner_pruefen(self, ts):
+        """2c-4 (Review 3): Der Daemon schreibt als root nach Pfad. Ist der Protokollordner ein Symlink, gehört
+        er nicht root, wurde er ausgetauscht oder ist der Elternordner für andere beschreibbar, könnte ein
+        anderer Prozess die Schreibvorgänge umlenken. Kein Umbau auf dir_fd: nur prüfen und warnen.
+        Unter macOS ist /Library/Logs root:wheel 755, der Fall tritt dort ohne root nicht auf."""
+        if self.ordner_uid is None:
+            return
+        heute = datum_lokal(ts)
+        probleme = []
+        try:
+            st = os.lstat(self.logs)
+        except OSError:
+            st = None
+            probleme.append("fehlt")
+        if st is not None:
+            if stat.S_ISLNK(st.st_mode):
+                probleme.append("ist ein Symlink")
+            elif not stat.S_ISDIR(st.st_mode):
+                probleme.append("ist kein Ordner")
+            if st.st_uid != self.ordner_uid:
+                probleme.append("gehört uid %d" % st.st_uid)
+            if st.st_mode & 0o022:
+                probleme.append("für Gruppe oder andere beschreibbar")
+            if self.ordner_inode is None:
+                self.ordner_inode = (st.st_dev, st.st_ino)
+            elif (st.st_dev, st.st_ino) != self.ordner_inode:
+                probleme.append("wurde seit dem Start ersetzt")
+        eltern = os.path.dirname(os.path.abspath(self.logs).rstrip("/")) or "/"
+        try:
+            se = os.lstat(eltern)
+            if se.st_uid not in (0, self.ordner_uid) or se.st_mode & 0o022:
+                probleme.append("Elternordner %s gehört uid %d, Rechte %o" % (eltern, se.st_uid, se.st_mode & 0o7777))
+        except OSError:
+            pass
+        if probleme and self.einmal(heute, "ordner", "logs"):
+            self.meldung(ts, "WARNUNG", "Protokollordner unsicher: " + ", ".join(probleme), self.logs)
 
     def ausfall_melden(self, ts):
         """2c-3: Wie lange lief KIAudit nicht? Abstand zur letzten Rohzeile vor dem Start.
@@ -950,7 +1003,16 @@ class Daemon(object):
         if not rec:
             return
         t0 = es_zeit(rec.get("t", ""))
-        if t0 is None or ts - t0 < AUSFALL_AB:
+        if t0 is None:
+            return
+        if ts - t0 < -AUSFALL_AB:
+            # 2c-4: letzte Rohzeile liegt in der Zukunft: Uhr zurückgestellt; die Dauer ist nicht bestimmbar
+            self.roh.schreibe({"e": "ausfall", "von": rec.get("t"), "uhr": "zurueck"}, ts)
+            self.les.system(ts, "HINWEIS", "Überwachung unterbrochen: Dauer unbekannt (Uhr zurückgestellt? "
+                            "letzte Rohzeile %d Min. in der Zukunft)" % int((t0 - ts) // 60),
+                            "letzte Rohzeile " + zeit_lokal(t0))
+            return
+        if ts - t0 < AUSFALL_AB:
             return
         minuten = int((ts - t0) // 60)
         sauber = rec.get("e") == "stopp"
@@ -1063,6 +1125,7 @@ class Daemon(object):
     def pruefen(self, ts):
         """Speicherwächter und Anstiegserkennung, alle 10 Minuten."""
         heute = datum_lokal(ts)
+        self.ordner_pruefen(ts)
         gesamt = ordnergroesse(self.logs)
         if gesamt > self.w_gesamt and self.einmal(heute, "speicher", "gesamt"):
             self.meldung(ts, "WARNUNG", "Speicher: KIAudit belegt %d MB (Grenze %d MB)"
@@ -1099,7 +1162,8 @@ class Daemon(object):
         k = {"e": "kennzahlen", "ereignisse_10min": sum(self.zaehler.values()),
              "gelesen": self.statistik["gelesen"], "behalten": self.statistik["behalten"],
              "luecke_ereignisse": self.statistik["luecke_ereignisse"], "baum": len(self.baum.k),
-             "agent_pfade": len(self.agent_pfade), "versionswechsel": self.baum.versionswechsel, "zsh_offen": len(self.zsh.offen), "zsh_es": len(self.zsh.es)}
+             "agent_pfade": len(self.agent_pfade), "versionswechsel": self.baum.versionswechsel,
+             "prozess_ersetzt": self.baum.prozess_ersetzt, "zsh_offen": len(self.zsh.offen), "zsh_es": len(self.zsh.es)}
         if self.kennzahlen_live is not None:
             try:
                 k.update(self.kennzahlen_live())
@@ -1178,12 +1242,20 @@ class Daemon(object):
 
     # ---------- Zuordnung ----------
     def _passt_desktop(self, p, exe, sid, tid):
-        return (sid is not None and sid in p["signing_ids"]) or (tid is not None and tid in p["team_ids"]) \
-            or (p["app_pfad"] and exe.startswith(p["app_pfad"]))
+        # 2c-4: Die Team-ID allein reicht nicht mehr: Anthropic signiert Claude Desktop und Claude Code mit
+        # derselben Team-ID. Sie zählt nicht mehr, nur Signing-ID oder App-Pfad. Andere Programme mit dieser Team-ID
+        # werden über ihr eigenes Profil erkannt oder erscheinen als «möglicher neuer Agent».
+        if sid is not None and sid in p["signing_ids"]:
+            return True
+        return bool(p["app_pfad"]) and exe.startswith(p["app_pfad"])
 
     def zuordnen(self, i):
         """Liefert (profil oder None, quelle). Reihenfolge: Prozess selbst, responsible, Vorfahren."""
         exe, sid, tid, pid, rpid = i["x"], i["sid"], i["tid"], i["pid"], i["rp"]
+        # 2c-4: Ein Prozess, der selbst als CLI-Agent erkannt ist, geht vor (Claude Code vor Claude Desktop)
+        n0 = self.baum.k.get(pid)
+        if n0 is not None and n0["agent"] and n0["agent"] in self.k.profil:
+            return self.k.profil[n0["agent"]], "CLI"
         for p in self.k.desktop:
             if self._passt_desktop(p, exe, sid, tid):
                 return p, None
@@ -1404,6 +1476,11 @@ class Daemon(object):
 
         if typ in ("unlink", "rename") and p1 in self.agent_pfade:
             urheber = self.agent_pfade[p1]
+            if typ == "rename":
+                # 2c-4: Urheber wandert mit der Datei
+                self.agent_pfade.pop(p1, None)
+                if p2:
+                    self.agent_pfade[p2] = urheber
             self._roh(basis, i, "Benutzer", p=p1, p2=p2, ue=1 if ueber else None, von=urheber)
             akt = "gelöscht" if typ == "unlink" else "umbenannt"
             ziel_txt = self.k.kurz(p1) + ((" → " + self.k.kurz(p2)) if p2 else "")
@@ -1456,6 +1533,8 @@ class Daemon(object):
         if eigen and not heikel:
             return
         self._masse_zaehlen(ts, agent, typ)
+        if typ == "rename" and p2:
+            self.agent_pfade.pop(p1, None)  # 2c-4: alter Name gehört nicht mehr dem Agenten
         if typ != "unlink":
             self.agent_pfade[ziel] = agent
             self.agent_pfade.move_to_end(ziel)
