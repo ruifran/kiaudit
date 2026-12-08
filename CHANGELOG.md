@@ -3,6 +3,32 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-4 (Dezember 2026)
+
+Korrekturen aus der dritten Review-Runde (Antworten von Gemini, ChatGPT, DeepSeek und Mistral auf neun Fragen,
+[docs/review-2026-12.md](docs/review-2026-12.md#dritte-runde-neun-fragen-an-vier-kis-dezember-2026)). Nur
+Verbesserungen bestehender Funktionen.
+
+### Korrigiert
+- Claude Code aus dem nativen Installer wurde als «claude-desktop» protokolliert (gleiche Team-ID `Q6L2SF6YDW`).
+  Die Team-ID zählt für Desktop-Profile nur noch zusammen mit dem App-Pfad, ein erkannter CLI-Agent geht vor, und
+  `claude-code` hat ein Muster mit der Signing-ID `com.anthropic.claude-code`.
+- Ein fehlgeschlagener `exec` erhöht die `pidversion` ohne Ereignis; 2c-3 verlor dann das Agenten-Label. Ein neuer
+  Prozess wird nur noch angenommen, wenn auch Programm oder Elternprozess abweichen. `versionswechsel` zählt weiter,
+  neu `prozess_ersetzt`.
+- Absturz kurz nach Mitternacht: keine falsche WARNUNG «Hash im Zustand fehlt» mehr, sondern der HINWEIS «nicht
+  sauber beendet» (Hash steht als `vorher` in der Kopfzeile).
+- Umbenennen einer Datei des Agenten: Der Urheber wandert zum neuen Namen, der alte Name wird vergessen.
+
+### Verbessert
+- Protokollordner: Daemon prüft beim Start und alle 10 Min. Symlink, Besitzer, Austausch und Rechte des
+  Elternordners und warnt. Installer bricht ab, Deinstaller schreibt nicht hinein, wenn etwas nicht stimmt.
+- zsh-Transportdatei wird nur gelesen, wenn sie dem Benutzer gehört und keinen zweiten Namen (Hardlink) hat.
+- Zurückgestellte Uhr beim Neustart → HINWEIS «Uhr zurückgestellt?».
+
+### Tests
+- Neun Fälle R9–R15 in `tests/test_2c.py`. Jeder scheitert gegen 2c-3 (`python3 tests/test_2c.py --code <2c-3>`).
+
 ## 2c-3 (Dezember 2026)
 
 Verbesserungen an bestehenden Funktionen aus der zweiten Review-Runde ([docs/gap-analyse.md](docs/gap-analyse.md)).

@@ -30,7 +30,8 @@ rm -f "/Library/LaunchDaemons/$D_LABEL.plist" "/Library/LaunchAgents/$A_LABEL.pl
 ok "launchd-Dateien entfernt"
 # L7: letzten Hash der Kette aufbewahren, solange die Protokolle bleiben (sonst ist das Ende der Kette
 # nicht mehr belegbar). Er kommt zu den Protokollen nach system/.
-if [[ -f "$ZIEL/zustand.json" && -d "$LOGS/system" ]]; then
+# 2c-4: nur in einen echten, root-eigenen Ordner schreiben
+if [[ -f "$ZIEL/zustand.json" && -d "$LOGS/system" && ! -L $LOGS && ! -L $LOGS/system && $(stat -f '%u' "$LOGS/system") == 0 ]]; then
   SICHER="$LOGS/system/zustand-bei-deinstallation-$(date +%Y%m%d-%H%M%S).json"
   cp -p "$ZIEL/zustand.json" "$SICHER"
   chown root:admin "$SICHER"; chmod 0640 "$SICHER"

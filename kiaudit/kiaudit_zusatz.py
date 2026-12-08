@@ -764,7 +764,18 @@ class ZshAbgleich(object):
                 fd = os.open(lesen, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
                              dir_fd=dfd)
                 with os.fdopen(fd, "rb") as f:
-                    if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    sf = os.fstat(f.fileno())
+                    # 2c-4: Die Datei selbst muss dem Benutzer gehören und darf keinen zweiten Namen haben
+                    # (Hardlink auf eine fremde Datei würde sonst als root gelesen und danach entfernt).
+                    if not stat.S_ISREG(sf.st_mode):
+                        pass
+                    elif self.uid is not None and sf.st_uid != self.uid:
+                        self._fehler(ts, "dateibesitz", "zsh-Hook: Transportdatei gehört nicht dem Benutzer, "
+                                     "nicht gelesen", self.datei)
+                    elif sf.st_nlink != 1:
+                        self._fehler(ts, "hardlink", "zsh-Hook: Transportdatei hat mehrere Namen (Hardlink), "
+                                     "nicht gelesen", self.datei)
+                    else:
                         daten = f.read(20 * 1024 * 1024)
             except OSError:
                 pass

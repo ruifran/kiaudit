@@ -24,7 +24,7 @@
 == ./hintergrund/verlauf.log
 2026-11-16 23:58:08 | WARNUNG | gemini-cli | CLI | LaunchAgent registriert | ~/Library/LaunchAgents/com.x.agent.plist → ~/proj/run.sh | #106
 == ./system/2026-11-16.log
-2026-11-16 23:58:01 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-3, Nachspielen von synth.jsonl | 
+2026-11-16 23:58:01 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-4, Nachspielen von synth.jsonl | 
 2026-11-16 23:58:01 | INFO | KIAudit | Daemon | Kein Tagesbericht | keine Agenten-Aktivität seit 2026-11-15 20:00:00 | 
 2026-11-16 23:58:03 | INFO | gemini-cli | CLI | Agent gestartet | node /opt/homebrew/lib/node_modules/@google/gemini-cli/dist/index.js | #7
 2026-11-16 23:58:04 | WARNUNG | gemini-cli | CLI | heikler Pfad: geändert | ~/.zshrc | #8

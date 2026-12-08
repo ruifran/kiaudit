@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: Version 2c-3. Englische Kurzfassung im [README](../README.md).
+Stand: Version 2c-4. Englische Kurzfassung im [README](../README.md).
 
 KIAudit protokolliert auf einem Mac, was KI-Agenten tun: Dateiänderungen, Programmstarts, Hintergrundobjekte,
 Änderungen an ihrer eigenen Konfiguration. Dazu kommen ein Inventar der Hintergrundprozesse und alle im Terminal
@@ -50,11 +50,13 @@ Ad-hoc-Signatur hängt am Programminhalt. `installieren.sh` baut den Starter dar
    Knoten merkt sich den Elternprozess beim Start und dessen Agenten, auch wenn der Prozess später an launchd fällt.
    Jeder Knoten trägt die `pidversion` aus dem `audit_token` (2c-3). `exec` erhöht sie (gemessen). Kommt ein
    Ereignis mit bekannter pid, aber anderer Version, ohne dass `fork` oder `exec` gesehen wurde (nach einer Lücke),
-   gilt es als neuer Prozess und erbt nicht das Agenten-Label des alten.
+   gilt es als neuer Prozess und erbt nicht das Agenten-Label des alten. Seit 2c-4 nur noch, wenn auch Programm oder
+   Elternprozess abweichen: Ein fehlgeschlagener oder abgelehnter `exec` erhöht die Version ebenfalls, ohne
+   Ereignis (Apple-Forum, Thread 759939). Gezählt wird jeder Versionswechsel.
 4. Eigene Prozesse (Daemon, eslogger, `ps`/`lsof`/`launchctl` des Inventars und deren Kinder) werden verworfen.
    Endet ein solcher Prozess, wird seine pid wieder freigegeben (2c, Befund H1).
 5. Zuordnung pro Ereignis, in dieser Reihenfolge:
-   1. der Prozess selbst passt auf ein Agentenprofil,
+   1. der Prozess selbst passt auf ein Agentenprofil (ein erkannter CLI-Agent geht einer Desktop-App vor, 2c-4),
    2. der *responsible process* passt (so wird Claudes Linux-VM erkannt),
    3. ein Vorfahre im Prozessbaum ist ein Agent (CLI-Agent oder Desktop-App, Quelle «Kindprozess»),
    4. sonst «Benutzer» (Quelle «Terminal», wenn der responsible process eine Terminal-App ist).
@@ -68,7 +70,10 @@ Ad-hoc-Signatur hängt am Programminhalt. `installieren.sh` baut den Starter dar
 
 Klassen:
 
-- **desktop**: Desktop-App, erkannt an signing_id, team_id oder App-Pfad. Mehrere Schreibwege möglich.
+- **desktop**: Desktop-App, erkannt an signing_id oder App-Pfad. Mehrere Schreibwege möglich. Die team_id zählt
+  seit 2c-4 nur zusammen mit dem App-Pfad: Anthropic signiert Claude Desktop und Claude Code mit derselben Team-ID
+  `Q6L2SF6YDW`. Claude Code hat die Signing-ID `com.anthropic.claude-code` (laut Rückmeldungen, lokal noch nicht
+  gemessen) und ein eigenes Muster im Profil `claude-code`.
 - **cli**: CLI-Agent, erkannt an exec-Mustern (Programm und Argumente, z.B. `node …/@google/gemini-cli`).
   Das Agenten-Label vererbt sich im Prozessbaum an alle Kinder. Ein Muster kann `programm_regex`, `arg_regex`,
   `signing_ids` und `team_ids` enthalten; alle angegebenen Teile müssen passen (2c-2). ES meldet beim `exec` den
@@ -165,6 +170,10 @@ berechnen. Echten Schutz bringt erst eine Kopie ausserhalb des Macs (z.B. Syslog
   sauberem Stopp (Mac aus, Daemon angehalten), HINWEIS nach Absturz. Der Ruhezustand löst das nicht aus, weil der
   Daemon dabei weiterläuft.
 - `WARNUNGEN.log` grösser als `warnungen_log_hinweis_mb` (20 MB) → HINWEIS, einmal pro Tag (2c-3).
+- Letzte Rohzeile liegt beim Start mehr als 2 Min. in der Zukunft → HINWEIS «Uhr zurückgestellt?» (2c-4).
+- Protokollordner beim Start und alle 10 Min. geprüft (2c-4): kein Symlink, root-eigen, seit dem Start derselbe
+  Ordner, Elternordner root-eigen und nicht für Gruppe oder andere beschreibbar. Sonst WARNUNG, einmal pro Tag. Der
+  Installer bricht im gleichen Fall ab. Unter macOS ist `/Library/Logs` `root:wheel 755`.
 - 100 Ereignisse ohne `global_seq_num` in Folge → WARNUNG «Lückenprüfung ausgesetzt» (2c, M6).
 - Massenänderung ≥ 500 pro Minute, Massenlöschung ≥ 50 pro Minute und Agent → WARNUNG.
 - Agent schreibt einen heiklen Pfad → WARNUNG (eine pro Agent, Bereich und Minute, 2c) oder registriert ein
@@ -187,7 +196,8 @@ Systemprotokoll:
 | `gelesen`, `behalten` | Summen seit dem Start |
 | `luecke_ereignisse` | Summe der fehlenden `global_seq_num` seit dem Start |
 | `baum`, `agent_pfade`, `zsh_offen`, `zsh_es` | Grösse der Strukturen im Speicher |
-| `versionswechsel` | Knoten, die wegen anderer `pidversion` ersetzt wurden (2c-3) |
+| `versionswechsel` | Ereignisse mit anderer `pidversion` ohne `fork`/`exec` (2c-3) |
+| `prozess_ersetzt` | davon als anderer Prozess behandelt, weil auch Programm oder Elternprozess abweichen (2c-4) |
 | `rss_max_mb`, `cpu_s` | höchster Speicherbedarf und verbrauchte CPU-Zeit des Daemons (nur live) |
 | `warteschlange` | Zeilen, die auf die Auswertung warten (nur live, höchstens 20'000) |
 
@@ -266,6 +276,8 @@ Festplattenvollzugriff (von Hand), Daemon, Mitteilungsdienst, Prüfung der Hash-
   Folgeprozess erscheint dann als «Benutzer». Sichtbar bleibt nur der Aufruf von `open` bzw. `launchctl` unter dem
   Agenten. Noch nicht gemessen, siehe [messungen.md](messungen.md#offen-start-über-launchd).
 - Prozesse mit Benutzerrechten können die Protokolle lesen (Gruppe admin).
+- Der Daemon öffnet seine Protokolldateien über den Pfad. Gegen einen Austausch des Ordners schützen die Rechte von
+  `/Library/Logs` (nur root); KIAudit prüft das und warnt, schreibt aber nicht über `dir_fd` (2c-4).
 - Der zsh-Hook läuft im Benutzerkontext: Jeder Prozess mit Benutzerrechten kann ihn abschalten oder falsche Zeilen
   in die Transportdatei schreiben und so den Abgleich der getippten Befehle verfälschen. Die Programmstarts aus
   Endpoint Security sind davon nicht betroffen.

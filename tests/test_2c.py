@@ -664,6 +664,178 @@ FAELLE += [("R4 PID-Version", fall_r4_pid_version), ("R4 exec-Version", fall_r4_
            ("R8 Parser", fall_r8_parser)]
 
 
+# ---------------------------------------------------------------------------
+# 2c-4: Review 3 (Antworten von Gemini, ChatGPT, DeepSeek, Mistral). Jeder Fall scheitert gegen 2c-3.
+# ---------------------------------------------------------------------------
+
+def _ordner_umgebung(code, name):
+    """Daemon mit eingeschalteter Ordnerprüfung (erwartete uid = eigene, statt root)."""
+    u = Umgebung(code, name)
+    os.chmod(u.tmp, 0o755)
+    d = u.daemon()
+    d.ordner_uid = os.getuid()
+    d.ordner_inode = None
+    d.pruefen(u.t)  # merkt sich den Ordner
+    return u, d
+
+
+def fall_r9_ordner_ersetzt(code):
+    """R9: Protokollordner wird im Betrieb durch einen Symlink ersetzt -> WARNUNG, einmal am Tag."""
+    u, d = _ordner_umgebung(code, "r9a")
+    vorher = "Protokollordner unsicher" in u.lesen("WARNUNGEN.log")
+    os.rename(u.aus, u.aus + ".alt")
+    os.symlink(u.aus + ".alt", u.aus)
+    d.pruefen(u.t + 700)
+    d.pruefen(u.t + 1400)
+    u.ende()
+    w = u.lesen("WARNUNGEN.log")
+    ok = not vorher and w.count("Protokollordner unsicher") == 1 and "Symlink" in w
+    u.weg()
+    return ok, "Austausch erkannt, keine Meldung im Normalfall"
+
+
+def fall_r9_eltern_offen(code):
+    """R9: Elternordner für andere beschreibbar -> WARNUNG."""
+    u, d = _ordner_umgebung(code, "r9b")
+    os.chmod(u.tmp, 0o777)
+    d.pruefen(u.t + 700)
+    u.ende()
+    os.chmod(u.tmp, 0o755)
+    ok = "Elternordner" in u.lesen("WARNUNGEN.log")
+    u.weg()
+    return ok, "beschreibbarer Elternordner gemeldet"
+
+
+CC_SID, ANTHROPIC_TID = "com.anthropic.claude-code", "Q6L2SF6YDW"
+
+
+def fall_r10_claude_code_team(code):
+    """R10: Natives Claude Code trägt dieselbe Team-ID wie Claude Desktop -> trotzdem claude-code."""
+    u = Umgebung(code, "r10a")
+    u.daemon()
+    sh = P(700, 1, "/bin/zsh", "com.apple.zsh", rp=700)
+    exe = u.home + "/.local/share/claude/versions/2.1.336"
+    cc = P(701, 700, exe, CC_SID, ANTHROPIC_TID, rp=700)
+    u.ev(sh, "fork", {"child": cc})
+    u.ev(cc, "exec", {"target": cc, "args": ["claude"]})
+    ziel = u.home + "/proj/selbst.txt"
+    u.ev(cc, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(cc, "close", {"modified": True, "target": datei(ziel)})
+    u.ende()
+    ok = "selbst.txt" in u.lesen("agenten/claude-code/2026-11-16.log") \
+        and "selbst.txt" not in u.lesen("agenten/claude-desktop/2026-11-16.log")
+    u.weg()
+    return ok, "Schreibzugriff von Claude Code selbst nicht als Claude Desktop"
+
+
+def fall_r10_claude_code_signatur(code):
+    """R10: Claude Code an unbekanntem Ort, nur über die Signing-ID erkennbar."""
+    u = Umgebung(code, "r10b")
+    u.daemon()
+    sh = P(700, 1, "/bin/zsh", "com.apple.zsh", rp=700)
+    cc = P(701, 700, "/opt/werkzeuge/cc", CC_SID, ANTHROPIC_TID, rp=700)
+    u.ev(sh, "fork", {"child": cc})
+    u.ev(cc, "exec", {"target": cc, "args": ["cc"]})
+    u.ende()
+    ok = "Agent gestartet" in u.lesen("agenten/claude-code/2026-11-16.log") \
+        and "Agent gestartet" not in u.lesen("agenten/claude-desktop/2026-11-16.log")
+    u.weg()
+    return ok, "umbenanntes Claude Code über Signing-ID erkannt"
+
+
+def fall_r11_exec_fehlgeschlagen(code):
+    """R11: Fehlgeschlagener exec im Agentenprozess selbst erhöht die pidversion ohne Ereignis -> Agent bleibt,
+    Zähler läuft. (Bei einem Kind fällt es nicht auf: dort erbt der neue Knoten das Label vom Elternprozess.)"""
+    u = Umgebung(code, "r11")
+    d = u.daemon()
+    _agent_mit_kind(u)  # Claude Code ist pid 701, pidversion 21
+    gleich = PV(701, 22, 700, u.home + "/.local/share/claude/versions/2.1.336", rp=700)
+    ziel = u.home + "/proj/nach-exec-fehler.txt"
+    u.ev(gleich, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(gleich, "close", {"modified": True, "target": datei(ziel)})
+    u.ende()
+    ok = "nach-exec-fehler.txt" in u.lesen("agenten/claude-code/2026-11-16.log") and d.baum.versionswechsel == 1
+    u.weg()
+    return ok, "gleicher Prozess trotz neuer Version, versionswechsel = %d" % d.baum.versionswechsel
+
+
+def fall_r12_mitternacht(code):
+    """R12: Absturz kurz nach Mitternacht (Zustand noch vom Vortag) -> HINWEIS, keine WARNUNG «fehlt»."""
+    u = Umgebung(code, "r12")
+    u.t = 1794869940.0  # 2026-11-16 23:59:00 in Zürich
+    d = u.daemon()
+    d.roh.sichern()
+    d.roh.schreibe({"e": "test"}, u.t + 90)  # 00:00:30, neue Rohdatei, Zustand nicht mehr gesichert
+    d.roh.f.flush()
+    d.roh.f.close()
+    d.roh.f = None
+    u.t += 120
+    d2 = u.daemon()
+    d2.roh.schliessen()
+    ok = "fehlt" not in u.lesen("WARNUNGEN.log") and "nicht sauber beendet" in u.lesen("system/2026-11-17.log")
+    u.weg()
+    return ok, "Hash des Vortags in der Kopfzeile erkannt"
+
+
+def fall_r13_umbenennen(code):
+    """R13: Datei des Agenten wird umbenannt -> der neue Name gehört dem Agenten, der alte nicht mehr."""
+    u = Umgebung(code, "r13")
+    u.daemon()
+    vm = VM(54990)
+    u.exe[54990] = VM_EXE
+    a, b, c = (u.home + "/Claude-Test/" + n for n in ("a.txt", "b.txt", "c.txt"))
+    u.ev(vm, "create", {"destination_type": 0, "destination": {"existing_file": datei(a)}})
+    u.ev(vm, "close", {"modified": True, "target": datei(a)})
+    u.ev(vm, "rename", {"source": datei(a), "destination_type": 0, "destination": {"existing_file": datei(b)}})
+    sh = P(700, 1, "/bin/zsh", "com.apple.zsh", rp=700)
+    mv = P(701, 700, "/bin/mv", "com.apple.mv", rp=700)
+    u.ev(mv, "rename", {"source": datei(b), "destination_type": 0, "destination": {"existing_file": datei(c)}})
+    rm = P(702, 700, "/bin/rm", "com.apple.rm", rp=700)
+    u.ev(rm, "unlink", {"target": datei(c)})
+    u.ev(rm, "unlink", {"target": datei(a)})  # neue Datei des Benutzers mit dem alten Namen
+    u.ende()
+    log = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    geloescht = [z for z in log.splitlines() if "gelöscht (Datei von" in z]
+    ok = len(geloescht) == 1 and "c.txt" in geloescht[0]
+    del sh
+    u.weg()
+    return ok, "Urheber folgt der Datei: %d Löschnotiz(en)" % len(geloescht)
+
+
+def fall_r14_zsh_hardlink(code):
+    """R14: Transportdatei ist ein Hardlink auf eine fremde Datei -> nicht lesen, WARNUNG, fremde Datei bleibt."""
+    u, d, ordner, fremd = _zsh_umgebung(code, "r14")
+    ziel = os.path.join(fremd, "befehle.tsv")
+    os.link(ziel, d.zsh.datei)
+    d.zsh.datei_lesen(u.t)
+    u.ende()
+    with open(ziel) as f:
+        inhalt = f.read()
+    ok = inhalt == "fremd\n" and d.statistik["zsh"] == 0 and "Hardlink" in u.lesen("WARNUNGEN.log")
+    u.weg()
+    return ok, "Hardlink erkannt, nicht gelesen"
+
+
+def fall_r15_uhr_zurueck(code):
+    """R15: Uhr beim Neustart eine Stunde zurückgestellt -> HINWEIS statt stillschweigend nichts."""
+    u = Umgebung(code, "r15")
+    u.daemon()
+    u.ende()
+    u.t -= 3600
+    u.daemon()
+    u.ende()
+    ok = "Uhr zurückgestellt" in u.lesen("system/2026-11-16.log")
+    u.weg()
+    return ok, "zurückgestellte Uhr gemeldet"
+
+
+FAELLE += [("R9 Ordner ersetzt", fall_r9_ordner_ersetzt), ("R9 Eltern offen", fall_r9_eltern_offen),
+           ("R10 CC Team-ID", fall_r10_claude_code_team), ("R10 CC Signatur", fall_r10_claude_code_signatur),
+           ("R11 exec-Fehler", fall_r11_exec_fehlgeschlagen), ("R12 Mitternacht", fall_r12_mitternacht),
+           ("R13 Umbenennen", fall_r13_umbenennen), ("R14 zsh Hardlink", fall_r14_zsh_hardlink),
+           ("R15 Uhr zurück", fall_r15_uhr_zurueck)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()
