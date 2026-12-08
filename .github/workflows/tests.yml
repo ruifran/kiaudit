@@ -10,14 +10,15 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    # Python 3.9 entspricht /usr/bin/python3 auf macOS. setup-python bietet 3.9 auf neuen Ubuntu-Runnern
+    # nicht mehr an, darum laufen die Tests im offiziellen Python-Container (mit tzdata für Europe/Zurich).
+    container: python:${{ matrix.python }}-bookworm
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.9", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
+      - uses: actions/checkout@v5
       - name: Alle Tests
         run: bash tests/alle_tests.sh
       - name: Prüfsummen
