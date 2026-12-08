@@ -47,7 +47,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-4"
+VERSION = "2c-5"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -146,6 +146,7 @@ def proc_infos(proc):
         "pid": pid,
         "pv": at.get("pidversion"),  # 2c-3: Version der pid, ändert sich bei fork und exec
         "pp": proc.get("ppid"),
+        "op": proc.get("original_ppid"),  # 2c-5: bleibt gleich, wenn der Prozess an launchd fällt
         "rp": rt.get("pid", pid),
         "x": (proc.get("executable") or {}).get("path", "") or "",
         "sid": proc.get("signing_id"),
@@ -341,13 +342,14 @@ class Prozessbaum(object):
         self.versionswechsel = 0  # 2c-3: andere pidversion ohne fork/exec (auch fehlgeschlagener exec)
         self.prozess_ersetzt = 0  # 2c-4: davon als anderer Prozess behandelt (Programm oder Eltern weichen ab)
 
-    def _neu(self, pid, ppid, exe, sid, tid, jetzt, pv=None):
+    def _neu(self, pid, ppid, exe, sid, tid, jetzt, pv=None, op=None):
         par = self.k.get(ppid)
         # sp/sx: Elternprozess beim Start (bleibt, wenn der Prozess später an launchd fällt)
         # sa: Agent des Elternprozesses beim Start (setzt der Daemon), rp: responsible pid
         n = {"ppid": ppid, "exe": exe or "", "sid": sid, "tid": tid,
              "agent": None, "args": "", "t": jetzt, "sp": ppid,
-             "sx": par["exe"] if par is not None else "", "sa": None, "rp": None, "pv": pv}
+             "sx": par["exe"] if par is not None else "", "sa": None, "rp": None, "pv": pv,
+             "op": op if op is not None else ppid}
         if par is not None and par["agent"]:
             n["agent"] = par["agent"]
         self.k[pid] = n
@@ -365,13 +367,17 @@ class Prozessbaum(object):
             # 759939). Darum nur dann ein anderer Prozess, wenn auch Programm oder Elternprozess abweichen.
             self.versionswechsel += 1
             anderes_prog = bool(i["x"]) and bool(n["exe"]) and i["x"] != n["exe"]
-            anderer_elter = i["pp"] is not None and n["ppid"] is not None and i["pp"] != n["ppid"]
+            if i.get("op") is not None and n.get("op") is not None:
+                # 2c-5: original_ppid ändert sich beim Reparenting nicht (Apple: es_process_t.original_ppid)
+                anderer_elter = i["op"] != n["op"]
+            else:
+                anderer_elter = i["pp"] is not None and n["ppid"] is not None and i["pp"] != n["ppid"]
             if anderes_prog or anderer_elter:
                 self.prozess_ersetzt += 1
                 del self.k[pid]
                 n = None
         if n is None:
-            return self._neu(pid, i["pp"], i["x"], i["sid"], i["tid"], jetzt, pv)
+            return self._neu(pid, i["pp"], i["x"], i["sid"], i["tid"], jetzt, pv, i.get("op"))
         if pv is not None:
             n["pv"] = pv
         if i["x"] and n["exe"] != i["x"]:
@@ -389,7 +395,7 @@ class Prozessbaum(object):
         if pid is None:
             return None
         self.k.pop(pid, None)
-        return self._neu(pid, kind["pp"], kind["x"], kind["sid"], kind["tid"], jetzt, kind.get("pv"))
+        return self._neu(pid, kind["pp"], kind["x"], kind["sid"], kind["tid"], jetzt, kind.get("pv"), kind.get("op"))
 
     def exec(self, vorher, ziel, args, jetzt):
         n = self.merke(vorher, jetzt)

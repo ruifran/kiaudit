@@ -3,6 +3,18 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-5 (Dezember 2026)
+
+Rückmeldung von Gemini Pro zu den Apple-Fakten hinter 2c-4.
+
+### Verbessert
+- Prozessvergleich bei anderer `pidversion` nutzt `original_ppid` (bleibt laut Apple gleich, wenn der Prozess an
+  launchd fällt), sonst wie bisher `ppid`. Ein Kind, dessen Agent endet und das dabei einen fehlgeschlagenen
+  `exec` hat, bleibt beim Agenten.
+
+### Tests
+- Fall R16 in `tests/test_2c.py`, scheitert gegen 2c-4.
+
 ## 2c-4 (Dezember 2026)
 
 Korrekturen aus der dritten Review-Runde (Antworten von Gemini, ChatGPT, DeepSeek und Mistral auf neun Fragen,
