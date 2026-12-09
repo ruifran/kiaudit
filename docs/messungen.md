@@ -192,6 +192,13 @@ settings live in `~/.gemini/config/`, `~/.gemini/GEMINI.md` and `~/.gemini/AGENT
 setting locations inside the folder (`mcp_config.json`, `global_workflows/`, `skills/`) are listed in
 `beobachten_pfade` and stay sensitive as well.
 
+Trial run after installing 2c-16 (same evening): the Antigravity noise stopped. Two «Lücke im ES-Strom» (gap in the
+ES stream) warnings with about 800 and 1,700 missing events came a few seconds after the Mac woke from sleep
+(`pmset -g log`: DarkWake 18:48:42, Wake 20:18:38); the burst of events on wake exceeds what Endpoint Security
+buffers. Not caused by KIAudit; possible later improvement: rate a gap right after a wake as HINWEIS. One WARNUNG
+«heikler Pfad» (sensitive path) for `claude-desktop` creating `~/Library/Logs/KIAudit-zsh/befehle.tsv` is most
+likely the app starting a zsh to read the user's environment, which loads the hook; to be observed.
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:
