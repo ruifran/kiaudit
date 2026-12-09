@@ -1373,13 +1373,40 @@ def fall_r39_antigravity_eigenbetrieb(code):
     return ok, "Eigenbetrieb still, settings.json gewarnt" if ok else "w=%r" % w[:200]
 
 
+def fall_r40_antigravity_ganzer_ordner(code):
+    """R40 (2c-16, Probebetrieb): agy schreibt auch conversations/ und annotations/ -> keine WARNUNG;
+    ~/.gemini/config/mcp_config.json, ~/.gemini/GEMINI.md und ~/.gemini/antigravity/mcp_config.json bleiben heikel."""
+    u = Umgebung(code, "r40")
+    u.daemon()
+    app = "/Applications/Gemini.app/Contents/"
+    gm = P(6300, 1, app + "MacOS/Gemini", "com.google.GeminiMacOS", "EQHXZ8M8AV")
+    agy = P(6301, 6300, app + "Helpers/agy", "agy", "EQHXZ8M8AV", rp=6300)
+    u.exe[6300] = gm["executable"]["path"]
+    u.ev(gm, "fork", {"child": agy})
+    u.ev(agy, "exec", {"target": agy, "args": ["agy"]})
+    for rel in ("annotations/a1b2.pbtxt.3f9c.tmp", "conversations/a1b2.db", "conversation_summaries.db",
+                "neu/irgendwas.bin"):
+        u.ev(agy, "close", {"modified": True, "target": datei(u.home + "/.gemini/antigravity/" + rel)}, dt=61)
+    rausch = u.lesen("WARNUNGEN.log")
+    for rel in ("config/mcp_config.json", "GEMINI.md", "antigravity/mcp_config.json"):
+        u.ev(agy, "close", {"modified": True, "target": datei(u.home + "/.gemini/" + rel)}, dt=61)
+    u.ende()
+    w = u.lesen("WARNUNGEN.log")
+    ok = "annotations" not in rausch and "conversations" not in rausch and "summaries" not in rausch and \
+        "irgendwas" not in rausch and "config/mcp_config.json" in w and "GEMINI.md" in w and \
+        "antigravity/mcp_config.json" in w
+    u.weg()
+    return ok, "ganzer Ordner still, Einstellungen gewarnt" if ok else "rausch=%r w=%r" % (rausch[:200], w[:300])
+
+
 FAELLE += [("R29 Mitternacht", fall_r29_mitternacht), ("R30 Umlaute NFD", fall_r30_nfd),
            ("R31 Sammel ohne seq", fall_r31_sammel_ohne_seq),
            ("R32 Bericht Papierkorb", fall_r32_tagesbericht_papierkorb),
            ("R33 Minutenwechsel", fall_r33_minutenwechsel), ("R34 CU-Helfer weg", fall_r34_cu_helfer_weg),
            ("R35 Masse gleitend", fall_r35_masse_gleitend), ("R36 erster Bericht", fall_r36_erster_bericht),
            ("R37 falsche Typen", fall_r37_falsche_typen), ("R38 Steuerzeichen", fall_r38_steuerzeichen),
-           ("R39 Antigravity", fall_r39_antigravity_eigenbetrieb)]
+           ("R39 Antigravity", fall_r39_antigravity_eigenbetrieb),
+           ("R40 Antigravity Ordner", fall_r40_antigravity_ganzer_ordner)]
 
 
 def main():

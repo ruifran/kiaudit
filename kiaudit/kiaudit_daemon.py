@@ -48,7 +48,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-15"
+VERSION = "2c-16"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -1640,10 +1640,11 @@ class Daemon(object):
         wname = quelle if quelle in ("CLI", "Kindprozess") else weg["name"]
         ziel = p2 or p1
         eigen = Konfig.unter(ziel, profil["eigenbetrieb_pfade"]) and (not p2 or Konfig.unter(p1, profil["eigenbetrieb_pfade"]))
-        if heikel and Konfig.unter(ziel, profil["eigenbetrieb_heikel"]) and \
+        beob = any(Konfig.unter(p, profil["beobachten_pfade"]) for p in (p1, p2) if p)
+        # 2c-16: beobachtete Pfade (z.B. ältere Einstellungen unter ~/.gemini/antigravity/) bleiben heikel
+        if heikel and not beob and Konfig.unter(ziel, profil["eigenbetrieb_heikel"]) and \
                 (not p2 or Konfig.unter(p1, profil["eigenbetrieb_heikel"])):
             heikel, eigen = False, True
-        beob = any(Konfig.unter(p, profil["beobachten_pfade"]) for p in (p1, p2) if p)
         if beob:
             eigen = False  # H3: z.B. claude_desktop_config.json, Claude Extensions/
         if eigen and not heikel:

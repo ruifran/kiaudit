@@ -3,6 +3,19 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-16 (Dezember 2026)
+
+Befund aus dem Probebetrieb mit 2c-15. Nur Verbesserung einer bestehenden Funktion.
+
+### Korrigiert
+- Antigravity (`agy`) schreibt unter `~/.gemini/antigravity/` auch `conversations/` und `annotations/`. Die Liste in
+  2c-15 nannte nur einen Teil der Unterordner, darum kamen weiter WARNUNGEN «heikler Pfad» (sensitive path). Jetzt
+  ist der ganze Ordner Eigenbetrieb von `gemini-desktop`.
+- Einstellungen bleiben heikel: `~/.gemini/config/`, `~/.gemini/GEMINI.md`, `~/.gemini/settings.json` liegen
+  ausserhalb des Ordners. Ältere Einstellungsorte im Ordner (`mcp_config.json`, `global_workflows/`, `skills/`)
+  stehen in `beobachten_pfade`; ein beobachteter Pfad wird von `eigenbetrieb_heikel` nie still geschaltet.
+- Test R40.
+
 ## 2c-15 (Dezember 2026)
 
 Prüfung von 2c-14 durch Ausführen (Google Antigravity) und ein Befund aus dem Probebetrieb. Auswertung in
