@@ -17,6 +17,28 @@ die Standardbibliothek von Python 3.9 aus macOS und baut nie eine Netzwerkverbin
 > (siehe [Tests](#tests)). Seit Dezember 2026 läuft es auf einem echten Mac im Probebetrieb. Lies den Code, bevor du
 > etwas installierst, das als root läuft.
 
+## Warum
+
+KI-Agenten bearbeiten heute selbständig Dateien, führen Befehle aus, installieren Pakete und richten MCP-Server
+ein. Der Gesprächsverlauf zeigt, was der Agent tun *wollte*; das Betriebssystem weiss, was tatsächlich geschah.
+KIAudit schreibt die Sicht des Betriebssystems auf, pro Agent, in einfachen Textdateien, die sich mit `less` oder
+`grep` lesen lassen, ohne etwas irgendwohin zu senden. Es ist für Leute gedacht, die Agenten auf dem eigenen Mac
+arbeiten lassen und danach die Frage «was hat er angefasst?» beantworten wollen.
+
+## Beispielausgabe
+
+Die Zeilen sind erfunden, haben aber das echte Format. `WARNUNGEN.log` (jede Warnung erscheint auch als
+macOS-Mitteilung):
+
+```
+2026-12-10 14:21:07 | WARNUNG | claude-code | CLI | heikler Pfad: geändert | ~/.zshrc | #482113
+2026-12-10 14:23:40 | WARNUNG | codex | Wächter | Massenlöschung: 212 Dateien in einer Minute |  |
+2026-12-10 15:02:11 | WARNUNG | gemini-cli | CLI | LaunchAgent registriert | ~/Library/LaunchAgents/com.example.sync.plist → ~/code/sync/run.sh | #501877
+2026-12-10 15:40:52 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 5 Ereignisse fehlen |  | #511020–511024
+```
+
+Weitere Beispiele (Agentenprotokoll, Tagesbericht) stehen im [README](README.md#example-output).
+
 ## Was erfasst wird
 
 | Bereich | Was protokolliert wird |
@@ -131,6 +153,20 @@ bash tests/alle_tests.sh
 Installer und Startprogramm lassen sich nur auf einem echten Mac prüfen.
 
 ## Grenzen
+
+Kurz gesagt ist KIAudit **nicht**:
+
+- **eine Sandbox oder Sperre.** Es beobachtet und warnt im Nachhinein; es hält nichts auf und macht nichts rückgängig.
+- **sicher gegen root.** Die Hash-Kette zeigt Änderungen, aber wer root hat, kann sie neu berechnen. Gib keinem
+  Agenten root oder `sudo` ohne Passwort.
+- **eine Netzwerküberwachung.** Es baut keine Verbindungen auf und protokolliert keine. Dafür eine eigene Firewall
+  verwenden (zum Beispiel LuLu).
+- **ein Gesprächsprotokoll.** Es sieht Prozesse und Dateien, keine Eingaben, Antworten oder Überlegungen des Agenten.
+- **für jeden Agenten vollständig.** Agenten im Browser oder Editor lassen sich nicht vom Benutzer trennen, und was
+  in Claudes Linux-VM läuft, ist bis auf Dateiänderungen in freigegebenen Ordnern unsichtbar.
+- **auf vielen Macs erprobt.** Bisher läuft es auf einem Mac. Rückmeldungen von anderen Systemen sind willkommen.
+
+Im Einzelnen:
 
 - Was Claude in seiner Linux-VM ausführt (Befehle, Netzwerk), sieht macOS nicht. Sichtbar sind nur
   Dateiänderungen in freigegebenen Ordnern.
