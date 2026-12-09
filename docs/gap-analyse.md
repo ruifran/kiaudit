@@ -78,7 +78,7 @@ mittel.
 
 | Thema | Stand |
 |---|---|
-| Echte Aufnahmen, synthetische Kernfälle, 37 Audit- und Review-Fälle, Lasttest | vollständig |
+| Echte Aufnahmen, synthetische Kernfälle, 38 Audit- und Review-Fälle, Lasttest | vollständig |
 | PID-Wiederverwendung mit verpasstem `exit` | vollständig (2c-3, R4) |
 | Verstümmelte Ausgaben von `ps`, `lsof`, `launchctl` | vollständig (2c-3, R8) |
 | Doppelte `global_seq_num` | vollständig (2c-3, R5; vorher fälschlich «Zähler neu begonnen») |
