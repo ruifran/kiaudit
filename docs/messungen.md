@@ -185,6 +185,13 @@ It keeps its logs, conversation data and summaries under `~/.gemini/antigravity/
 WARNUNG per minute; since 2c-15 these paths are housekeeping of this profile (`eigenbetrieb_heikel`). Its test
 runs also triggered the mass change and mass deletion warnings, which was correct.
 
+Second observation after installing 2c-15 (same day): `agy` also writes `conversations/*.db` and
+`annotations/*.tmp` under `~/.gemini/antigravity/`, which the 2c-15 list did not name, so the WARNUNGEN continued.
+Since 2c-16 the whole folder is housekeeping of this profile. According to the Antigravity documentation its
+settings live in `~/.gemini/config/`, `~/.gemini/GEMINI.md` and `~/.gemini/AGENTS.md`, which stay sensitive. Older
+setting locations inside the folder (`mcp_config.json`, `global_workflows/`, `skills/`) are listed in
+`beobachten_pfade` and stay sensitive as well.
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:

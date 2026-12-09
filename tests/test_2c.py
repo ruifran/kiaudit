@@ -1373,13 +1373,194 @@ def fall_r39_antigravity_eigenbetrieb(code):
     return ok, "Eigenbetrieb still, settings.json gewarnt" if ok else "w=%r" % w[:200]
 
 
+def fall_r40_antigravity_ganzer_ordner(code):
+    """R40 (2c-16, Probebetrieb): agy schreibt auch conversations/ und annotations/ -> keine WARNUNG;
+    ~/.gemini/config/mcp_config.json, ~/.gemini/GEMINI.md und ~/.gemini/antigravity/mcp_config.json bleiben heikel."""
+    u = Umgebung(code, "r40")
+    u.daemon()
+    app = "/Applications/Gemini.app/Contents/"
+    gm = P(6300, 1, app + "MacOS/Gemini", "com.google.GeminiMacOS", "EQHXZ8M8AV")
+    agy = P(6301, 6300, app + "Helpers/agy", "agy", "EQHXZ8M8AV", rp=6300)
+    u.exe[6300] = gm["executable"]["path"]
+    u.ev(gm, "fork", {"child": agy})
+    u.ev(agy, "exec", {"target": agy, "args": ["agy"]})
+    for rel in ("annotations/a1b2.pbtxt.3f9c.tmp", "conversations/a1b2.db", "conversation_summaries.db",
+                "neu/irgendwas.bin"):
+        u.ev(agy, "close", {"modified": True, "target": datei(u.home + "/.gemini/antigravity/" + rel)}, dt=61)
+    rausch = u.lesen("WARNUNGEN.log")
+    for rel in ("config/mcp_config.json", "GEMINI.md", "antigravity/mcp_config.json"):
+        u.ev(agy, "close", {"modified": True, "target": datei(u.home + "/.gemini/" + rel)}, dt=61)
+    # Mistral F7: ein anderer Agent im Ordner von Antigravity bleibt heikel
+    vm = VM(6302)
+    u.exe[6302] = VM_EXE
+    u.ev(vm, "close", {"modified": True, "target": datei(u.home + "/.gemini/antigravity/brain/fremd.md")}, dt=61)
+    u.ende()
+    w = u.lesen("WARNUNGEN.log")
+    ok = "annotations" not in rausch and "conversations" not in rausch and "summaries" not in rausch and \
+        "irgendwas" not in rausch and "config/mcp_config.json" in w and "GEMINI.md" in w and \
+        "antigravity/mcp_config.json" in w and "fremd.md" in w
+    u.weg()
+    return ok, "ganzer Ordner still, Einstellungen gewarnt" if ok else "rausch=%r w=%r" % (rausch[:200], w[:300])
+
+
+def fall_r41_viele_dateien(code):
+    """R41 (Antigravity 4.2): über 50'000 Dateien in einer Minute erscheinen als Sammelzeile, statt still zu
+    verschwinden."""
+    u = Umgebung(code, "r41")
+    u.daemon()
+    vm = VM(55001)
+    u.exe[55001] = VM_EXE
+    for k in range(50001):
+        u.ev(vm, "unlink", {"target": datei(u.home + "/Claude-Test/gross/f%05d.txt" % k)}, dt=0.0005)
+    u.ende()
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    ok = "Sammel: 50001 Dateien" in a
+    u.weg()
+    return ok, "Sammelzeile geschrieben" if ok else "Agentenprotokoll: %r" % a[:200]
+
+
+def fall_r42_pruefen_gz_zustand(code):
+    """R42 (Antigravity 3.1): kaputte .gz ergibt FEHLER statt Absturz; ein Zustand mit einem Hash, der in der Kette
+    nicht vorkommt (Ende abgeschnitten, Zustand verändert), ergibt FEHLER."""
+    u = Umgebung(code, "r42")
+    u.daemon()
+    vm = VM(55002)
+    u.exe[55002] = VM_EXE
+    u.ev(vm, "close", {"modified": True, "target": datei(u.home + "/Claude-Test/a.txt")})
+    u.ende()
+    gut = _kette_ok(u)
+    zpfad = os.path.join(u.aus, "zustand.json")
+    with open(zpfad, encoding="utf-8") as f:
+        z = json.load(f)
+    z["h"] = "f" * 64
+    with open(zpfad, "w", encoding="utf-8") as f:
+        json.dump(z, f)
+    zustand = not _kette_ok(u)
+    with open(os.path.join(u.aus, "roh", "2026-11-15.jsonl.gz"), "wb") as f:
+        f.write(b"kein gzip")
+    try:
+        gz = not _kette_ok(u)
+    except Exception as e:
+        gz = False
+    u.weg()
+    ok = gut and zustand and gz
+    return ok, "intakt: %s, Zustand erkannt: %s, .gz erkannt: %s" % (gut, zustand, gz)
+
+
+def fall_r43_mitteilung_neustart(code):
+    """R43 (Antigravity 3.4): Eine Warnung im 60-s-Bündelungsfenster geht bei einem Neustart des Mitteilungsdienstes
+    nicht verloren."""
+    tmp = tempfile.mkdtemp(prefix="kiaudit-2c-r43-")
+    logs = os.path.join(tmp, "logs")
+    os.makedirs(logs)
+    wpfad = os.path.join(logs, "WARNUNGEN.log")
+    with open(wpfad, "w", encoding="utf-8") as f:
+        f.write("alt\n")
+    a = types.SimpleNamespace(logs=logs, konfig=os.path.join(code, "agenten.conf"),
+                              stand=os.path.join(tmp, "stand.json"), trocken=True)
+    ausgabe = sys.stdout
+    sys.stdout = io.StringIO()
+    try:
+        m1 = MI.Melder(a)
+        m1.runde()
+        with open(wpfad, "a", encoding="utf-8") as f:
+            f.write("2026-12-09 18:00:00 | WARNUNG | x | y | erste | ~/a | #1\n")
+        m1.runde()
+        with open(wpfad, "a", encoding="utf-8") as f:
+            f.write("2026-12-09 18:00:10 | WARNUNG | x | y | zweite | ~/VERLOREN | #2\n")
+        m1.runde()
+        m2 = MI.Melder(a)
+        m2.runde()
+    finally:
+        sys.stdout = ausgabe
+    shutil.rmtree(tmp, ignore_errors=True)
+    ok = any("VERLOREN" in t for _, t in m1.gesendet + m2.gesendet)
+    return ok, "zweite Warnung gemeldet" if ok else "zweite Warnung verloren"
+
+
+def fall_r44_bericht_sammel(code):
+    """R44 (Antigravity 2.3): «angelegt, dann gelöscht» in einer Sammelzeile zählt im Tagesbericht."""
+    u = Umgebung(code, "r44")
+    u.daemon()
+    vm = VM(55004)
+    u.exe[55004] = VM_EXE
+    for k in range(25):
+        p = u.home + "/Claude-Test/kurz/k%02d.txt" % k
+        u.ev(vm, "create", {"destination_type": 0, "destination": {"existing_file": datei(p)}})
+        u.ev(vm, "unlink", {"target": datei(p)})
+    u.ende()
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    _, _, kurz = Z.tagesbericht(u.aus, u.t - 86400, u.t + 3600)
+    # wie bei Einzelzeilen zählen «angelegt» und «gelöscht» je einmal
+    ok = "dann gelöscht 25" in a and "claude-desktop: 50 Dateien" in kurz
+    u.weg()
+    return ok, kurz
+
+
+def fall_r45_uhr_zurueck(code):
+    """R45 (Antigravity 2.1): Nach dem Zurückstellen der Uhr um eine Stunde schreibt der Daemon die Agentenprotokolle
+    und den Puls weiter, statt eine Stunde zu warten."""
+    u = Umgebung(code, "r45")
+    d = u.daemon()
+    vm = VM(55005)
+    u.exe[55005] = VM_EXE
+    u.ev(vm, "close", {"modified": True, "target": datei(u.home + "/Claude-Test/vorher.txt")}, dt=30)
+    u.t -= 3600
+    u.ev(vm, "close", {"modified": True, "target": datei(u.home + "/Claude-Test/nachher.txt")}, dt=1)
+    u.ev(vm, "close", {"modified": True, "target": datei(u.home + "/Claude-Test/spaeter.txt")}, dt=130)
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    puls = d.letzter_puls is not None and d.letzter_puls <= u.t
+    u.ende()
+    ok = "nachher.txt" in a and puls
+    u.weg()
+    return ok, "weiter geschrieben" if ok else "Protokoll steht: %r" % a[-200:]
+
+
+def fall_r46_ziel_ohne_ordner(code):
+    """R46 (Antigravity 2.4): rename ohne Zielordner zählt als kaputt statt «→ /» zu protokollieren; Zahlen als
+    Pfad oder Argumente lösen keine Ausnahme aus."""
+    u = Umgebung(code, "r46")
+    d = u.daemon()
+    vm = VM(55006)
+    u.exe[55006] = VM_EXE
+    k0 = d.statistik["kaputt"]
+    u.ev(vm, "rename", {"source": datei(u.home + "/Claude-Test/a.txt"), "destination_type": 1,
+                        "destination": {"new_path": {"filename": "b.txt"}}})
+    u.ev(vm, "close", {"modified": True, "target": {"path": 123}})
+    u.ev(vm, "exec", {"target": VM(55007), "args": 123})
+    u.ende()
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    ok = d.statistik["kaputt"] == k0 + 1 and "→ /" not in a and not d.statistik.get("interne_fehler")
+    u.weg()
+    return ok, "kaputt +%d, interne Fehler %s" % (d.statistik["kaputt"] - k0, d.statistik.get("interne_fehler"))
+
+
+def fall_r47_bericht_ohne_agenten(code):
+    """R47 (Antigravity 3.3): An einem Tag ohne Agenten entsteht kein Bericht, aber der Zeitraum bleibt offen, damit
+    Warnungen dieses Tages in den nächsten Bericht kommen."""
+    u = Umgebung(code, "r47")
+    u.t = 1794855660.0  # 2026-11-16 20:01 Zürich
+    d = u.daemon()
+    d.meldung(u.t, "WARNUNG", "Testwarnung ohne Agent")
+    d.bericht_pruefen(u.t)
+    ok = d.zusatz.get("bericht") == "2026-11-16" and not d.zusatz.get("bericht_bis")
+    u.weg()
+    return ok, "Zeitraum offen" if ok else "Zeitraum abgeschlossen: %r" % d.zusatz.get("bericht_bis")
+
+
 FAELLE += [("R29 Mitternacht", fall_r29_mitternacht), ("R30 Umlaute NFD", fall_r30_nfd),
            ("R31 Sammel ohne seq", fall_r31_sammel_ohne_seq),
            ("R32 Bericht Papierkorb", fall_r32_tagesbericht_papierkorb),
            ("R33 Minutenwechsel", fall_r33_minutenwechsel), ("R34 CU-Helfer weg", fall_r34_cu_helfer_weg),
            ("R35 Masse gleitend", fall_r35_masse_gleitend), ("R36 erster Bericht", fall_r36_erster_bericht),
            ("R37 falsche Typen", fall_r37_falsche_typen), ("R38 Steuerzeichen", fall_r38_steuerzeichen),
-           ("R39 Antigravity", fall_r39_antigravity_eigenbetrieb)]
+           ("R39 Antigravity", fall_r39_antigravity_eigenbetrieb),
+           ("R40 Antigravity Ordner", fall_r40_antigravity_ganzer_ordner),
+           ("R41 50'000 Dateien", fall_r41_viele_dateien), ("R42 Prüfen gz/Zustand", fall_r42_pruefen_gz_zustand),
+           ("R43 Mitteilung Neustart", fall_r43_mitteilung_neustart),
+           ("R44 Bericht Sammel", fall_r44_bericht_sammel), ("R45 Uhr zurück", fall_r45_uhr_zurueck),
+           ("R46 Ziel ohne Ordner", fall_r46_ziel_ohne_ordner),
+           ("R47 Bericht ohne Agent", fall_r47_bericht_ohne_agenten)]
 
 
 def main():

@@ -48,7 +48,8 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-15"
+VERSION = "2c-16"
+UHR_ZURUECK = 120  # 2c-16: so viele Sekunden rückwärts gelten als Zurückstellen der Uhr
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -152,7 +153,23 @@ def nfc(p):
 def datei_pfad(obj):
     if not isinstance(obj, dict):
         return None
-    return obj.get("path")
+    p = obj.get("path")
+    return p if isinstance(p, str) else None  # 2c-16 (Antigravity 2.4)
+
+
+def _ziel(ordner, name):
+    """2c-16 (Antigravity 2.4): Zielpfad aus Ordner und Name; ohne Ordner kein Ziel (vorher «/»)."""
+    if not ordner:
+        return None
+    return ordner.rstrip("/") + "/" + (name if isinstance(name, str) else "")
+
+
+def _zahl(x):
+    return x if isinstance(x, int) and not isinstance(x, bool) else None
+
+
+def _text(x):
+    return x if isinstance(x, str) else None
 
 
 def _dict(x):
@@ -163,16 +180,17 @@ def proc_infos(proc):
     proc = _dict(proc)  # 2c-15 (Antigravity 3.3): falsche Typen nicht als Ausnahme durchreichen
     at = _dict(proc.get("audit_token"))
     rt = _dict(proc.get("responsible_audit_token"))
-    pid = at.get("pid")
+    pid = _zahl(at.get("pid"))  # 2c-16 (Antigravity 2.4): Typen prüfen
+    rp = _zahl(rt.get("pid"))
     return {
         "pid": pid,
-        "pv": at.get("pidversion"),  # 2c-3: Version der pid, ändert sich bei fork und exec
-        "pp": proc.get("ppid"),
-        "op": proc.get("original_ppid"),  # 2c-5: bleibt gleich, wenn der Prozess an launchd fällt
-        "rp": rt.get("pid", pid),
-        "x": _dict(proc.get("executable")).get("path", "") or "",
-        "sid": proc.get("signing_id"),
-        "tid": proc.get("team_id"),
+        "pv": _zahl(at.get("pidversion")),  # 2c-3: Version der pid, ändert sich bei fork und exec
+        "pp": _zahl(proc.get("ppid")),
+        "op": _zahl(proc.get("original_ppid")),  # 2c-5: bleibt gleich, wenn der Prozess an launchd fällt
+        "rp": rp if rp is not None else pid,
+        "x": _text(_dict(proc.get("executable")).get("path")) or "",
+        "sid": _text(proc.get("signing_id")),
+        "tid": _text(proc.get("team_id")),
     }
 
 
@@ -547,6 +565,11 @@ class Roh(object):
         kopf_vorher = None  # 2c-4: letzter Hash der Vordatei (steht in der Kopfzeile)
         if dateien:
             self.datum_min = ROH_NAME_RE.match(dateien[-1]).group(1)
+            if dateien[-1].endswith(".gz"):
+                # 2c-16 (Antigravity 2.2): gepackte Datei nie wieder öffnen, sonst lägen <datum>.jsonl und
+                # <datum>.jsonl.gz nebeneinander und die Prüfung läse sie in falscher Reihenfolge
+                t = time.mktime(time.strptime(self.datum_min + " 12:00", "%Y-%m-%d %H:%M")) + 86400
+                self.datum_min = time.strftime("%Y-%m-%d", time.localtime(t))
             try:
                 zeilen = self._zeilen_lesen(dateien[-1])
             except Exception as e:
@@ -700,6 +723,7 @@ class Lesbar(object):
         self.puffer = collections.OrderedDict()
         self.tmp = {}
         self.minute = None
+        self.verworfen = 0  # 2c-16: Einträge, die wegen dauerhaft scheiternden Schreibens verworfen wurden
         s = konf.schwellen
         self.sammel_ab = int(s.get("sammelzeile_ab_dateien_pro_ordner_und_minute", 20))
         for unter in ("agenten", "terminal", "hintergrund", "system", "roh"):
@@ -750,6 +774,8 @@ class Lesbar(object):
     def _neue_minute(self, ts):
         """2c-15 (Antigravity 2.1, 4.4): Gehört ein Eintrag schon zur nächsten Minute, zuerst die alte Minute
         ausgeben. Sonst landet er bei der alten Minute und spaltet die Sammelzeile der neuen."""
+        if ts is not None and self.minute is None:
+            self.minute = minute_von(ts)  # 2c-16 (Antigravity 2b-1)
         if self.minute is not None and ts is not None and minute_von(ts) > self.minute:
             try:
                 self.takt(ts)
@@ -833,8 +859,10 @@ class Lesbar(object):
         m = minute_von(ts)
         if self.minute is None:
             self.minute = m
-        if not erzwingen and m <= self.minute:
-            return  # 2c-15: die Minute läuft nur vorwärts
+        # 2c-15: die Minute läuft nur vorwärts. 2c-16 (Antigravity 2.1): ausser die Uhr wurde deutlich
+        # zurückgestellt; sonst bliebe der Puffer stehen, bis die alte Zeit wieder erreicht ist.
+        if not erzwingen and self.minute - UHR_ZURUECK // 60 <= m <= self.minute:
+            return
         self.minute = m
         # Temp-Dateien, die liegen bleiben, als normale Dateien melden
         for pfad in list(self.tmp.keys()):
@@ -847,9 +875,6 @@ class Lesbar(object):
 
     def ausgeben(self):
         if not self.puffer:
-            return
-        if len(self.puffer) > 50000:
-            self.puffer.clear()  # Schreiben scheitert dauerhaft (z.B. Platte voll): Speicher begrenzen
             return
         gruppen = collections.OrderedDict()
         for key, e in list(self.puffer.items()):
@@ -879,10 +904,18 @@ class Lesbar(object):
             pro_datei[rel][1].extend(keys)
         # 2c-13 (Mistral 2.2): Einträge erst nach erfolgreichem Schreiben aus dem Puffer nehmen. Schlägt eine
         # Datei fehl, bleiben ihre Einträge (und die der folgenden Dateien) für den nächsten Versuch erhalten.
-        for rel, (texte, keys) in pro_datei.items():
-            self._anhaengen(rel, "".join(texte))
-            for k in keys:
-                self.puffer.pop(k, None)
+        try:
+            for rel, (texte, keys) in pro_datei.items():
+                self._anhaengen(rel, "".join(texte))
+                for k in keys:
+                    self.puffer.pop(k, None)
+        except OSError:
+            # 2c-16 (Antigravity 4.2): erst verwerfen, wenn das Schreiben scheitert (z.B. Platte voll), nicht schon
+            # wegen der Menge. Vorher verschwanden über 50'000 Dateien einer Minute still aus dem Agentenprotokoll.
+            if len(self.puffer) > 50000:
+                self.verworfen += len(self.puffer)
+                self.puffer.clear()
+            raise
 
     def _ident(self, s0, s1):
         if s0 is None:
@@ -1150,7 +1183,7 @@ class Daemon(object):
             self.eigen_ausgeben(ts)
         if self.letzter_puls is None:
             self.letzter_puls = ts
-        if ts - self.letzter_puls >= 60:
+        if ts - self.letzter_puls >= 60 or ts < self.letzter_puls - UHR_ZURUECK:  # 2c-16 (Antigravity 2.1)
             self.letzter_puls = ts
             self.roh.schreibe({"e": "puls", "seq": self.letzte_seq,
                                "n": self.statistik["gelesen"], "k": self.statistik["behalten"]}, ts)
@@ -1163,7 +1196,7 @@ class Daemon(object):
                 self.roh.schreibe({"e": "cu", "a": agent, "aktiv": False}, ts)
         if self.letzte_pruefung is None:
             self.letzte_pruefung = ts
-        if ts - self.letzte_pruefung >= 600:
+        if ts - self.letzte_pruefung >= 600 or ts < self.letzte_pruefung - UHR_ZURUECK:
             self.letzte_pruefung = ts
             self.pruefen(ts)
         # 2b
@@ -1198,7 +1231,6 @@ class Daemon(object):
         von = max(von, bis - 7 * 86400)
         self.les.ausgeben()
         self.zusatz["bericht"] = heute
-        self.zusatz["bericht_bis"] = bis
         self.zusatz_sichern()
         try:
             text, aktiv, kurz = Z.tagesbericht(self.logs, von, bis)
@@ -1206,8 +1238,12 @@ class Daemon(object):
             self.meldung(ts, "WARNUNG", "Tagesbericht fehlgeschlagen: %r" % (e,))
             return
         if not aktiv and not c.get("auch_ohne_aktivitaet", False):
+            # 2c-16 (Antigravity 3.3): Zeitraum nicht abschliessen. Warnungen und Inventar-Änderungen eines Tages
+            # ohne Agenten kommen so in den nächsten Bericht (höchstens 7 Tage zurück).
             self.les.system(ts, "INFO", "Kein Tagesbericht", "keine Agenten-Aktivität seit %s" % zeit_lokal(von))
             return
+        self.zusatz["bericht_bis"] = bis
+        self.zusatz_sichern()
         ordner = os.path.join(self.logs, "tagesbericht")
         mache_ordner(ordner, self.live)
         pfad = os.path.join(ordner, heute + ".md")
@@ -1640,10 +1676,11 @@ class Daemon(object):
         wname = quelle if quelle in ("CLI", "Kindprozess") else weg["name"]
         ziel = p2 or p1
         eigen = Konfig.unter(ziel, profil["eigenbetrieb_pfade"]) and (not p2 or Konfig.unter(p1, profil["eigenbetrieb_pfade"]))
-        if heikel and Konfig.unter(ziel, profil["eigenbetrieb_heikel"]) and \
+        beob = any(Konfig.unter(p, profil["beobachten_pfade"]) for p in (p1, p2) if p)
+        # 2c-16: beobachtete Pfade (z.B. ältere Einstellungen unter ~/.gemini/antigravity/) bleiben heikel
+        if heikel and not beob and Konfig.unter(ziel, profil["eigenbetrieb_heikel"]) and \
                 (not p2 or Konfig.unter(p1, profil["eigenbetrieb_heikel"])):
             heikel, eigen = False, True
-        beob = any(Konfig.unter(p, profil["beobachten_pfade"]) for p in (p1, p2) if p)
         if beob:
             eigen = False  # H3: z.B. claude_desktop_config.json, Claude Extensions/
         if eigen and not heikel:
@@ -1733,33 +1770,29 @@ class Daemon(object):
             if "existing_file" in ziel:
                 return datei_pfad(ziel["existing_file"]), None, False, "angelegt"
             np_ = _dict(ziel.get("new_path"))
-            ordner = datei_pfad(np_.get("dir")) or ""
-            return (ordner.rstrip("/") + "/" + (np_.get("filename") or "")) if ordner else None, None, False, "angelegt"
+            return _ziel(datei_pfad(np_.get("dir")), np_.get("filename")), None, False, "angelegt"
         if typ == "rename":
             q = datei_pfad(ev.get("source"))
             ziel = _dict(ev.get("destination"))
             if "existing_file" in ziel:
                 return q, datei_pfad(ziel["existing_file"]), True, "umbenannt"
             np_ = _dict(ziel.get("new_path"))
-            ordner = datei_pfad(np_.get("dir")) or ""
-            return q, ordner.rstrip("/") + "/" + (np_.get("filename") or ""), False, "umbenannt"
+            return q, _ziel(datei_pfad(np_.get("dir")), np_.get("filename")), False, "umbenannt"
         if typ == "clone":
             q = datei_pfad(ev.get("source"))
-            ordner = datei_pfad(ev.get("target_dir")) or ""
-            return q, ordner.rstrip("/") + "/" + (ev.get("target_name") or ""), False, "kopiert"
+            return q, _ziel(datei_pfad(ev.get("target_dir")), ev.get("target_name")), False, "kopiert"
         if typ == "copyfile":
             q = datei_pfad(ev.get("source"))
             if ev.get("target_file"):
                 return q, datei_pfad(ev["target_file"]), True, "kopiert"
-            ordner = datei_pfad(ev.get("target_dir")) or ""
-            return q, ordner.rstrip("/") + "/" + (ev.get("target_name") or ""), False, "kopiert"
+            return q, _ziel(datei_pfad(ev.get("target_dir")), ev.get("target_name")), False, "kopiert"
         if typ == "link":
             q = datei_pfad(ev.get("source"))
-            ordner = datei_pfad(ev.get("target_dir")) or ""
-            return q, ordner.rstrip("/") + "/" + (ev.get("target_filename") or ""), False, "verknüpft"
+            return q, _ziel(datei_pfad(ev.get("target_dir")), ev.get("target_filename")), False, "verknüpft"
         return None, None, False, typ
 
     def _eigen_ordner(self, pfad, profil):
+        pfad = nfc(pfad)  # 2c-16 (Mistral F4)
         for pr in profil["eigenbetrieb_pfade"] + profil["eigenbetrieb_heikel"]:
             if pfad.startswith(pr):
                 rest = pfad[len(pr):].lstrip("/").split("/", 1)[0]
@@ -1795,6 +1828,10 @@ class Daemon(object):
         zeiten = self.masse.get(key)
         if zeiten is None:
             zeiten = self.masse[key] = collections.deque(maxlen=schwelle)
+        # 2c-16 (Antigravity 2.1): Uhr zurückgestellt: Fenster und Sperre neu beginnen
+        if zeiten and ts < zeiten[-1] - UHR_ZURUECK:
+            zeiten.clear()
+            self.masse_gemeldet.pop(key, None)
         zeiten.append(ts)
         if len(zeiten) < schwelle or ts - zeiten[0] >= 60:
             return
@@ -1819,8 +1856,12 @@ class Daemon(object):
         tgt = proc_infos(ev.get("target") or {})
         if tgt["pid"] is None:
             tgt["pid"] = i["pid"]
-        args = ev.get("args") or []
-        befehl = self.k.entfernen(" ".join(a if isinstance(a, str) else str(a) for a in args))[:1000]
+        args = ev.get("args")
+        if not isinstance(args, list):
+            args = []  # 2c-16 (Antigravity 2.4)
+        # 2c-16 (Antigravity 4.1): vor dem Schwärzen grob kürzen; die Regeln liefen sonst über 10 KB lange
+        # Befehlszeilen (Builds) und der Durchsatz fiel auf unter 1000 Ereignisse pro Sekunde
+        befehl = self.k.entfernen(" ".join(a if isinstance(a, str) else str(a) for a in args)[:1500])[:1000]
         n = self.baum.exec(i, tgt, befehl, ts)
         exe = tgt["x"]
 

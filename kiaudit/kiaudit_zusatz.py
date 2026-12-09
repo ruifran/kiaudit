@@ -735,6 +735,11 @@ class ZshAbgleich(object):
         except ValueError:
             self.d.statistik["zsh_kaputt"] += 1
             return
+        # 2c-16 (Antigravity 3.2): nan/inf und unsinnige Zeiten (die Datei ist für den Benutzer beschreibbar)
+        # und B/E-Zeilen mit zu wenigen Feldern zählen als kaputt statt eine Ausnahme auszulösen
+        if not (0 < zeit < 4e9) or (t[5] == "B" and len(t) < 10) or (t[5] == "E" and len(t) < 8):
+            self.d.statistik["zsh_kaputt"] += 1
+            return
         art = t[5]
         s = self.shells.get(sh)
         if s is None:
@@ -747,7 +752,7 @@ class ZshAbgleich(object):
             self.d.roh.schreibe({"e": "zsh_start", "sh": sh, "pp": t[3], "tty": t[4],
                                  "v": t[6] if len(t) > 6 else ""}, zeit)
         elif art == "B" and len(t) >= 10:
-            befehl = self.d.k.entfernen(unescape("\t".join(t[9:])))[:2000]
+            befehl = self.d.k.entfernen(unescape("\t".join(t[9:]))[:2500])[:2000]  # 2c-16 (Antigravity 4.1)
             self.offen[(sh, t[6])] = {"sh": sh, "nr": t[6], "t0": zeit, "t1": None, "typ": t[7],
                                       "cwd": unescape(t[8]), "befehl": befehl, "rc": None, "tty": t[4]}
             s["aussen"] = 0
@@ -964,6 +969,7 @@ def _zeilen_lesen(pfad, von, bis):
 
 
 SAMMEL_RE = re.compile(r"^Sammel: (\d+) Dateien \((.*)\)$")
+SAMMEL_TEIL_RE = re.compile(r"(.+?) (\d+)(?:, |$)")
 SAMMEL_X_RE = re.compile(r"^Sammel: (\d+)× gestartet$")
 DATEI_AKTIONEN = ("angelegt", "geändert", "gelöscht", "umbenannt", "heruntergeladen", "überschrieben", "kopiert",
                   "verknüpft")
@@ -1039,11 +1045,13 @@ def tagesbericht(logs, von, bis):
                 m = SAMMEL_RE.match(aktion)
                 mx = SAMMEL_X_RE.match(aktion)
                 if m:
-                    for teil in m.group(2).split(", "):
-                        a, _, n = teil.rpartition(" ")
+                    # 2c-16 (Antigravity 2.3): «angelegt, dann gelöscht 25» enthält selbst ein Komma
+                    for a, n in SAMMEL_TEIL_RE.findall(m.group(2)):
                         w = _datei_wort(a)
-                        if w in DATEI_AKTIONEN and n.isdigit():
+                        if w in DATEI_AKTIONEN:
                             z[w] += int(n)
+                            if "dann gelöscht" in a:
+                                z["gelöscht"] += int(n)
                 elif mx:
                     z["programme"] += int(mx.group(1))
                 elif aktion.startswith("gestartet"):

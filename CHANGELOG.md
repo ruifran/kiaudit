@@ -3,6 +3,40 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-16 (Dezember 2026)
+
+Befund aus dem Probebetrieb mit 2c-15. Nur Verbesserung einer bestehenden Funktion.
+
+### Korrigiert
+- Antigravity (`agy`) schreibt unter `~/.gemini/antigravity/` auch `conversations/` und `annotations/`. Die Liste in
+  2c-15 nannte nur einen Teil der Unterordner, darum kamen weiter WARNUNGEN «heikler Pfad» (sensitive path). Jetzt
+  ist der ganze Ordner Eigenbetrieb von `gemini-desktop`.
+- Einstellungen bleiben heikel: `~/.gemini/config/`, `~/.gemini/GEMINI.md`, `~/.gemini/settings.json` liegen
+  ausserhalb des Ordners. Ältere Einstellungsorte im Ordner (`mcp_config.json`, `global_workflows/`, `skills/`)
+  stehen in `beobachten_pfade`; ein beobachteter Pfad wird von `eigenbetrieb_heikel` nie still geschaltet.
+- Test R40.
+
+### Korrigiert aus der Gesamtprüfung von 2c-15 (Antigravity führt aus, Mistral liest)
+Auswertung in `docs/review-2026-12.md`.
+- Über 50'000 Dateien eines Agenten in einer Minute verschwanden still aus dem Agentenprotokoll. Der Puffer wird
+  jetzt nur verworfen, wenn das Schreiben scheitert (Antigravity 4.2, R41).
+- `kiaudit_pruefen.py`: eine kaputte `.gz` ergibt FEHLER statt Absturz; ein Hash in `zustand.json`, der in der
+  Kette nicht vorkommt (Ende abgeschnitten, letzte Datei gelöscht, Zustand verändert), ergibt FEHLER statt HINWEIS
+  (Antigravity 3.1, R42).
+- Mitteilungsdienst: Eine Warnung im 60-s-Bündelungsfenster ging bei einem Neustart verloren (Antigravity 3.4, R43).
+- Tagesbericht: «angelegt, dann gelöscht» in Sammelzeilen zählte 0 Dateien (Antigravity 2.3, R44). Tage ohne
+  Agenten schliessen den Zeitraum nicht mehr ab; ihre Warnungen kommen in den nächsten Bericht (Antigravity 3.3, R47).
+- Uhr zurückgestellt: Agentenprotokolle, Puls und Massenwarnung liefen erst weiter, wenn die alte Zeit wieder
+  erreicht war (Antigravity 2.1, R45).
+- Falsche Typen: Ziel ohne Ordner wurde als «/» protokolliert, Zahlen als Pfad, pid oder Argumente lösten
+  Ausnahmen aus (Antigravity 2.4, R46). zsh: `nan`/`inf` als Zeit und zu kurze Zeilen zählen als kaputt
+  (Antigravity 3.2).
+- Lange Befehlszeilen werden vor dem Schwärzen gekürzt (Durchsatz bei Builds, Antigravity 4.1).
+- Eine gepackte jüngste Rohdatei wird nie wieder geöffnet (Antigravity 2.2).
+- Ordner-Label der Eigenbetriebszeile in NFC (Mistral F4); Gegenprobe «fremder Agent im Antigravity-Ordner warnt»
+  in R40 (Mistral F7); Schwellen in `agenten.conf` erklärt (Mistral F2); Installationsreihenfolge in
+  `docs/architektur.md` (Mistral F10, Antigravity 5.1).
+
 ## 2c-15 (Dezember 2026)
 
 Prüfung von 2c-14 durch Ausführen (Google Antigravity) und ein Befund aus dem Probebetrieb. Auswertung in

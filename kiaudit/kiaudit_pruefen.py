@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sys
+import zlib
 
 NAME_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?$")
 
@@ -60,15 +61,18 @@ def main():
     geloescht = {}
     for n in dateien:
         oeffnen = gzip.open if n.endswith(".gz") else open
-        with oeffnen(os.path.join(a.roh, n), "rt", encoding="utf-8") as f:
-            for zeile in f:
-                if '"aufbewahrung"' in zeile:
-                    try:
-                        rec = json.loads(zeile)
-                    except ValueError:
-                        continue
-                    if rec.get("e") == "aufbewahrung" and rec.get("letzter_hash"):
-                        geloescht[rec["letzter_hash"]] = (rec.get("letzte_datei", "?"), n)
+        try:
+            with oeffnen(os.path.join(a.roh, n), "rt", encoding="utf-8", errors="replace") as f:
+                for zeile in f:
+                    if '"aufbewahrung"' in zeile:
+                        try:
+                            rec = json.loads(zeile)
+                        except ValueError:
+                            continue
+                        if rec.get("e") == "aufbewahrung" and rec.get("letzter_hash"):
+                            geloescht[rec["letzter_hash"]] = (rec.get("letzte_datei", "?"), n)
+        except (OSError, EOFError, zlib.error):
+            pass  # wird unten als FEHLER gemeldet
 
     vorher = "0" * 64
     erste_zeile = True
@@ -78,66 +82,75 @@ def main():
     starts = stopps = 0
     letzte_t = None
     halb = None  # (datei, nr) einer unlesbaren Zeile; erlaubt, wenn direkt «abbruch» folgt
+    # 2c-16 (Antigravity 3.1): Hashes der letzten zwei Dateien, um den Zustand gegen die Kette zu prüfen
+    spaete = set()
     for n in dateien:
         pfad = os.path.join(a.roh, n)
         oeffnen = gzip.open if n.endswith(".gz") else open
-        with oeffnen(pfad, "rt", encoding="utf-8", errors="replace") as f:
-            for nr, zeile in enumerate(f, 1):
-                if not zeile.strip():
-                    continue
-                zeilen += 1
-                try:
-                    rec = json.loads(zeile)
-                    h = rec.pop("h")
-                except Exception:
-                    if halb is not None:
-                        print("FEHLER %s:%d nicht lesbar" % halb)
-                        fehler += 1
-                    halb = (n, nr)
-                    continue
-                if halb is not None:
-                    if rec.get("e") == "abbruch":
-                        print("INFO %s:%d unvollständige Zeile nach unsauberem Ende, als «abbruch» vermerkt" % halb)
-                    else:
-                        print("FEHLER %s:%d nicht lesbar" % halb)
-                        fehler += 1
-                    halb = None
-                if erste_zeile:
-                    erste_zeile = False
-                    v = rec.get("vorher")
-                    if rec.get("e") == "kopf" and v and v != vorher:
-                        if v in geloescht and geloescht[v][0] < n:
-                            print("INFO Kette beginnt bei %s; ältere Dateien bis %s gemäss Aufbewahrung gelöscht "
-                                  "(festgehalten in %s)" % (n, geloescht[v][0], geloescht[v][1]))
-                            vorher = v
-                        else:
-                            print("FEHLER %s:%d Anfang der Kette fehlt (Vordatei gelöscht ohne Aufbewahrungs-Eintrag)"
-                                  % (n, nr))
+        try:
+            with oeffnen(pfad, "rt", encoding="utf-8", errors="replace") as f:
+                for nr, zeile in enumerate(f, 1):
+                    if not zeile.strip():
+                        continue
+                    zeilen += 1
+                    try:
+                        rec = json.loads(zeile)
+                        h = rec.pop("h")
+                    except Exception:
+                        if halb is not None:
+                            print("FEHLER %s:%d nicht lesbar" % halb)
                             fehler += 1
-                            vorher = v
-                rumpf = json.dumps(rec, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-                soll = hashlib.sha256((vorher + rumpf).encode("utf-8")).hexdigest()
-                if soll != h:
-                    print("FEHLER %s:%d Hash stimmt nicht (Zeile verändert, eingefügt oder entfernt)" % (n, nr))
-                    fehler += 1
-                if rec.get("e") == "kopf" and rec.get("vorher") != vorher:
-                    print("FEHLER %s:%d Kopf verweist nicht auf das Ende der Vordatei" % (n, nr))
-                    fehler += 1
-                e = rec.get("e")
-                if e == "luecke":
-                    luecken.append("%s: ES-Ereignisse %s–%s fehlen" % (n, rec.get("von"), rec.get("bis")))
-                elif e == "aufbewahrung":
-                    print("INFO %s:%d Aufbewahrung: %s gelöscht" % (n, nr, ", ".join(rec.get("geloescht", []))))
-                elif e == "start":
-                    starts += 1
-                elif e == "stopp":
-                    stopps += 1
-                t = zeit_sekunden(rec.get("t"))
-                if t is not None:
-                    if letzte_t is not None and t - letzte_t > 300:
-                        print("HINWEIS %s:%d %d Min. ohne Ereignis mit Zeitstempel" % (n, nr, (t - letzte_t) // 60))
-                    letzte_t = t
-                vorher = h
+                        halb = (n, nr)
+                        continue
+                    if halb is not None:
+                        if rec.get("e") == "abbruch":
+                            print("INFO %s:%d unvollständige Zeile nach unsauberem Ende, als «abbruch» vermerkt" % halb)
+                        else:
+                            print("FEHLER %s:%d nicht lesbar" % halb)
+                            fehler += 1
+                        halb = None
+                    if erste_zeile:
+                        erste_zeile = False
+                        v = rec.get("vorher")
+                        if rec.get("e") == "kopf" and v and v != vorher:
+                            if v in geloescht and geloescht[v][0] < n:
+                                print("INFO Kette beginnt bei %s; ältere Dateien bis %s gemäss Aufbewahrung gelöscht "
+                                      "(festgehalten in %s)" % (n, geloescht[v][0], geloescht[v][1]))
+                                vorher = v
+                            else:
+                                print("FEHLER %s:%d Anfang der Kette fehlt (Vordatei gelöscht ohne Aufbewahrungs-Eintrag)"
+                                      % (n, nr))
+                                fehler += 1
+                                vorher = v
+                    rumpf = json.dumps(rec, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+                    soll = hashlib.sha256((vorher + rumpf).encode("utf-8")).hexdigest()
+                    if soll != h:
+                        print("FEHLER %s:%d Hash stimmt nicht (Zeile verändert, eingefügt oder entfernt)" % (n, nr))
+                        fehler += 1
+                    if rec.get("e") == "kopf" and rec.get("vorher") != vorher:
+                        print("FEHLER %s:%d Kopf verweist nicht auf das Ende der Vordatei" % (n, nr))
+                        fehler += 1
+                    e = rec.get("e")
+                    if e == "luecke":
+                        luecken.append("%s: ES-Ereignisse %s–%s fehlen" % (n, rec.get("von"), rec.get("bis")))
+                    elif e == "aufbewahrung":
+                        print("INFO %s:%d Aufbewahrung: %s gelöscht" % (n, nr, ", ".join(rec.get("geloescht", []))))
+                    elif e == "start":
+                        starts += 1
+                    elif e == "stopp":
+                        stopps += 1
+                    t = zeit_sekunden(rec.get("t"))
+                    if t is not None:
+                        if letzte_t is not None and t - letzte_t > 300:
+                            print("HINWEIS %s:%d %d Min. ohne Ereignis mit Zeitstempel" % (n, nr, (t - letzte_t) // 60))
+                        letzte_t = t
+                    vorher = h
+                    if n in dateien[-2:]:
+                        spaete.add(h)
+        except (OSError, EOFError, zlib.error) as e:
+            # 2c-16 (Antigravity 3.1): kaputte .gz ist ein FEHLER, kein Absturz
+            print("FEHLER %s nicht lesbar (%s)" % (n, e))
+            fehler += 1
 
     if halb is not None:
         if halb[0] == dateien[-1]:
@@ -152,10 +165,17 @@ def main():
         with open(a.zustand, encoding="utf-8") as f:
             z = json.load(f)
     except Exception:
-        pass
+        print("HINWEIS Zustand %s fehlt oder ist nicht lesbar" % a.zustand)
     if z.get("h") and z["h"] != vorher:
-        print("HINWEIS Zustand nennt anderen letzten Hash (%s…) als die Datei (%s…). "
-              "Normal, solange der Daemon läuft." % (z["h"][:12], vorher[:12]))
+        if z["h"] in spaete:
+            print("HINWEIS Zustand nennt anderen letzten Hash (%s…) als die Datei (%s…). "
+                  "Normal, solange der Daemon läuft." % (z["h"][:12], vorher[:12]))
+        else:
+            # 2c-16 (Antigravity 3.1): Hash des Zustands kommt in der Kette nicht vor: Ende abgeschnitten,
+            # letzte Datei gelöscht oder Zustand verändert
+            print("FEHLER Zustand nennt Hash %s…, der in der Kette nicht vorkommt (Ende des Rohprotokolls "
+                  "abgeschnitten, letzte Datei gelöscht oder Zustand verändert)" % z["h"][:12])
+            fehler += 1
 
     print("%d Dateien, %d Zeilen, %d Starts, %d Stopps, letzter Hash %s…"
           % (len(dateien), zeilen, starts, stopps, vorher[:16]))

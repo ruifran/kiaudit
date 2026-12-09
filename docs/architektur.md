@@ -1,6 +1,6 @@
 # Architecture
 
-Status: version 2c-15. Short summary in the [README](../README.md).
+Status: version 2c-16. Short summary in the [README](../README.md).
 
 Code, comments and log output are in German. German terms that appear in logs or in `agenten.conf` are quoted
 verbatim, with a translation in parentheses where it helps. The log levels are `INFO`, `HINWEIS` (notice) and
@@ -103,9 +103,10 @@ Per profile:
   line per minute in the raw log), not logged individually.
   Housekeeping never hides a write to a sensitive path, with one exception:
 - `eigenbetrieb_heikel` (2c-15): housekeeping of this agent under a sensitive path, e.g. the logs, conversation
-  data and summaries that Antigravity (`agy`) keeps under `~/.gemini/antigravity/`. Measured in the trial run:
-  without this list one WARNUNG per minute. Settings such as `~/.gemini/settings.json` stay sensitive, and the
-  exception applies only to this agent.
+  data and summaries that Antigravity (`agy`) keeps under `~/.gemini/antigravity/` (the whole folder since 2c-16).
+  Measured in the trial run: without this list one WARNUNG per minute. Settings such as `~/.gemini/settings.json`,
+  `~/.gemini/config/` and `~/.gemini/GEMINI.md` stay sensitive, and the exception applies only to this agent. A path
+  that is also in `beobachten_pfade` stays sensitive (2c-16).
 - `beobachten_pfade` (paths to watch, 2c, H3): paths inside the housekeeping area that are still reported as
   HINWEIS, e.g. `claude_desktop_config.json` (MCP servers) and `Claude Extensions/`.
 - `konfig`: configuration files and folders for the inventory. For JSON with `json_schluessel` only these keys
@@ -298,7 +299,8 @@ verifiable even if the daemon aborts while deleting.
 3. Installs only from this verified copy. Whatever is changed in the source folder afterwards has no effect.
 
 Then step by step with explanations: prerequisites, folders, starter, files, hook line in `~/.zshrc`, Full Disk
-Access (by hand), daemon, notification service, check of the hash chain. `--nur-pruefen` (check only) changes
+Access (by hand), notification service, daemon (in this order since 2c-13, so that the first inventory does not
+report a missing notification service), check of the hash chain. `--nur-pruefen` (check only) changes
 nothing.
 
 `deinstallieren.sh` removes everything and saves the last hash next to the logs, in case they are kept (2c, L7).
