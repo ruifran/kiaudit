@@ -115,7 +115,7 @@ fi
   || stopp "Python ab 3.7 nötig"
 CLANG=$(xcrun --find clang 2>/dev/null || true)
 [[ -x $CLANG ]] && ok "Compiler: $CLANG" || stopp "clang fehlt (Xcode Command Line Tools)"
-# 2c-7: Der direkt aufgerufene clang aus der Xcode-Toolchain kennt das macOS-SDK nicht von selbst (sudo setzt kein
+# 2c-8: Der direkt aufgerufene clang aus der Xcode-Toolchain kennt das macOS-SDK nicht von selbst (sudo setzt kein
 # SDKROOT) und findet dann errno.h nicht. Darum SDK ausdrücklich angeben und schon hier probeweise übersetzen.
 SDK=$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)
 [[ -n $SDK && -d $SDK ]] && ok "macOS-SDK: $SDK" || stopp "macOS-SDK nicht gefunden (xcrun --sdk macosx --show-sdk-path)"
@@ -193,7 +193,7 @@ else
     "kiaudit-starter ist das kleine C-Programm, das launchd startet. Nur es erhält Festplattenvollzugriff," \
     "nicht python3. Es wird kompiliert und ad-hoc signiert (Kennung ch.kiaudit.starter)." \
     "Achtung: Ein neu gebauter Starter braucht den Festplattenvollzugriff neu (Schritt weiter unten)."
-  TMP="$KOPIE/bau"  # 2c-7: im root-eigenen Prüfordner, wird mit ihm gelöscht, auch bei Abbruch
+  TMP="$KOPIE/bau"  # 2c-8: im root-eigenen Prüfordner, wird mit ihm gelöscht, auch bei Abbruch
   mkdir -m 0700 "$TMP"
   "$CLANG" -isysroot "$SDK" -O2 -Wall -o "$TMP/kiaudit-starter" "$QUELLE/kiaudit-starter.c"
   codesign -s - -f --identifier ch.kiaudit.starter "$TMP/kiaudit-starter"
@@ -276,7 +276,11 @@ fi
 schritt "Daemon starten und prüfen" \
   "launchctl bootstrap startet ch.kiaudit.daemon (läuft ab jetzt bei jedem Systemstart)." \
   "Danach 20 s warten und prüfen: läuft der Daemon, läuft eslogger, steht «Daemon gestartet» im Protokoll."
-launchctl bootstrap system "$D_PLIST"
+# 2c-9: Ein Fehler beim bootstrap führt in die Prüfung unten (mit Hinweisen und «Trotzdem weiterfahren?»),
+# statt das Skript über set -e ohne Erklärung zu beenden.
+if ! launchctl bootstrap system "$D_PLIST"; then
+  achtung "launchctl bootstrap meldete einen Fehler (lief der Daemon schon? Hat BlockBlock das plist blockiert?)"
+fi
 for _ in $(seq 20); do sleep 1; printf '.'; done; echo
 HEUTE=$(date +%Y-%m-%d)
 FEHLER=0
