@@ -160,6 +160,24 @@ Result:
 - Short recording: a longer measurement is missing for a statement about a whole working day (builds,
   `npm install`).
 
+## 8. Gemini app for macOS: signature (December 2026)
+
+After installing 2c-13, KIAudit reported a HINWEIS «möglicher neuer Agent: Name «Gemini.app»» (possible new
+agent) for `/Applications/Gemini.app/Contents/PlugIns/FinderSyncExtension.appex/…`. Google's Gemini app for macOS
+has been available since April 2026. Measured on 9 December 2026 with `codesign -dv`:
+
+| Item | Value |
+|---|---|
+| Identifier | `com.google.GeminiMacOS` |
+| TeamIdentifier | `EQHXZ8M8AV` (Developer ID Application: Google LLC); Google also signs Chrome and Drive with it |
+| `Contents/Helpers` | `agy`, `apple_apps_mcp_server`, `autodesk_mcp_server`, `blender_mcp_server`, `git_mcp_server`, `obsidian_mcp_server`, `crashpad_handler`, `GeminiAppLauncher.app` |
+| `Contents/PlugIns` | `FinderSyncExtension.appex`, `GeminiWidgetExtension.appex` |
+| Data folders | `~/Library/Application Support/com.google.GeminiMacOS` and `….launcher`, `~/Library/Containers/com.google.GeminiMacOS.FinderSync` and `….WidgetExtension` |
+
+The bundled MCP servers give the app agent abilities on the Mac (git, controlling Apple apps). Profile
+`gemini-desktop` since 2c-14. Not yet measured with eslogger: which processes write, whether helpers carry their
+own signing IDs, and when `apple_apps_mcp_server` runs (signal for a computer-use window, off until measured).
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: version 2c-13. Short summary in the [README](../README.md).
+Status: version 2c-14. Short summary in the [README](../README.md).
 
 Code, comments and log output are in German. German terms that appear in logs or in `agenten.conf` are quoted
 verbatim, with a translation in parentheses where it helps. The log levels are `INFO`, `HINWEIS` (notice) and
@@ -92,7 +92,8 @@ list of paths), which are added to those from `agenten.conf`. The installer crea
 overwrites it, so private paths survive updates and stay out of the repository. If the file is broken, a symlink,
 or (when running as root) not owned by root or writable by others, the daemon ignores it and reports a WARNUNG.
 
-Shipped: `claude-desktop`, `github-copilot` (detection only), `claude-code`, `gemini-cli`, `codex`,
+Shipped: `claude-desktop`, `github-copilot` (detection only), `gemini-desktop` (Google's Gemini app for macOS,
+since 2c-14), `claude-code`, `gemini-cli`, `codex`,
 `copilot-cli`, `aider`, `ollama`. A new agent is a new entry.
 
 Per profile:

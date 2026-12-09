@@ -3,6 +3,20 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-14 (Dezember 2026)
+
+### Neu
+- Profil `gemini-desktop` für die Gemini-App von Google für macOS. Nach der Installation von 2c-13 meldete KIAudit
+  sie als «möglicher neuer Agent» (FinderSync-Erweiterung). Erkannt über die Signing-ID `com.google.GeminiMacOS`
+  oder den App-Pfad, gemessen mit `codesign` am 9.12.2026. Die App bringt MCP-Server (git, apple_apps, obsidian,
+  blender, autodesk) und `agy` mit; deren Schreibzugriffe erscheinen als Schreibweg «MCP-Server» bzw. «agy».
+  Eigenbetrieb nach den Ordnern der App. Das Computer-Use-Signal (`apple_apps_mcp_server`) ist vorbereitet, aber
+  aus, bis gemessen ist, wann der Server läuft. Die Team-ID `EQHXZ8M8AV` zählt nicht zur Erkennung (auch Chrome und
+  Drive).
+
+### Tests
+- Fall R28 in `tests/test_2c.py`, scheitert gegen 2c-13.
+
 ## 2c-13 (Dezember 2026)
 
 Gesamtprüfung von 2c-12 durch Gemini und Mistral (Auswertung in `docs/review-2026-12.md`). Nur Verbesserungen

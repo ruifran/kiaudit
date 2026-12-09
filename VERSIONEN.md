@@ -18,6 +18,7 @@
 | 09.12.2026 | `b8323a8` | KIAudit 2c-10: eslogger in Blöcken lesen (Lücken bei der Inventaraufnahme), Dauer der Inventarschritte |
 | 09.12.2026 | `d7ad1af` | KIAudit 2c-11: eslogger in eigener Prozessgruppe (Ursache der Lücken im ES-Strom) |
 | 09.12.2026 | `c5be61c` | KIAudit 2c-12: alte eslogger-pid beim Neustart entfernen, eslogger beim Beenden sicher stoppen |
-| 09.12.2026 | (dieser Commit) | KIAudit 2c-13: Gesamtprüfung durch Gemini und Mistral: Papierkorb, Computer Use auf heiklen Pfaden, langer Befehl im zsh-Abgleich, agenten-lokal.conf, Startreihenfolge im Installer |
+| 09.12.2026 | `8f51505` | KIAudit 2c-13: Gesamtprüfung durch Gemini und Mistral: Papierkorb, Computer Use auf heiklen Pfaden, langer Befehl im zsh-Abgleich, agenten-lokal.conf, Startreihenfolge im Installer |
+| 09.12.2026 | (dieser Commit) | KIAudit 2c-14: Profil gemini-desktop (Gemini-App für macOS) |
 
 Ab 2c-1r stehen die Einzelheiten jeder Version in [CHANGELOG.md](CHANGELOG.md). Neue Versionen: dort beschreiben und hier eine Zeile ergänzen.
