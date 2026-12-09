@@ -67,6 +67,13 @@ def lauf(cmd, timeout=90):
         return None
 
 
+def _dauer(dauer, name, t0):
+    """2c-10: Dauer eines Inventarschritts eintragen, gibt die neue Startzeit zurück."""
+    t1 = time.time()
+    dauer[name] = round(t1 - t0, 3)
+    return t1
+
+
 def pause_fuer_leser():
     """2c-9: Die Inventaraufnahme läuft in einem eigenen Thread. Ihre reinen Python-Schleifen halten das GIL so lange,
     dass der Leser-Thread die Pipe von eslogger nicht schnell genug leert; dann verwirft Endpoint Security Ereignisse
@@ -311,13 +318,22 @@ class Inventar(object):
     # ---- Sammeln (darf im Thread laufen) ----
     def sammeln(self, nachschlagen):
         r = {"t": time.time()}
+        # 2c-10: Dauer jedes Schritts (Sekunden), steht im Rohprotokoll beim Eintrag «inventar»
+        dauer = r["dauer"] = {}
+        t0 = time.time()
         r["ps"] = lauf(self.ps_befehl)
+        t0 = _dauer(dauer, "ps", t0)
         r["tcp"] = lauf([self.lsof, "-nP", "-w", "-iTCP", "-sTCP:LISTEN", "-F", "pcPn"])
+        t0 = _dauer(dauer, "tcp", t0)
         r["udp"] = lauf([self.lsof, "-nP", "-w", "-iUDP", "-F", "pcPn"])
+        t0 = _dauer(dauer, "udp", t0)
         r["lc_system"] = lauf(["/bin/launchctl", "list"])
+        t0 = _dauer(dauer, "lc_system", t0)
         r["lc_benutzer"] = lauf(["/bin/launchctl", "asuser", str(self.uid), "/bin/launchctl", "list"]) \
             if self.uid else ""
+        t0 = _dauer(dauer, "lc_benutzer", t0)
         r["dateien"] = self.dateien_lesen()
+        t0 = _dauer(dauer, "dateien", t0)
         pids = set(x["pid"] for x in parse_ps(r["ps"]))
         r["exe"] = {}
         for n, pid in enumerate(pids):
@@ -326,6 +342,7 @@ class Inventar(object):
             e = nachschlagen(pid)
             if e:
                 r["exe"][pid] = e
+        _dauer(dauer, "exe", t0)
         return r
 
     def dateien_lesen(self):
@@ -389,6 +406,7 @@ class Inventar(object):
     def auswerten(self, ts, r):
         d = self.d
         k = d.k
+        t_auswerten = time.time()
         if r.get("ps") is None:
             d.meldung(ts, "HINWEIS", "Inventar: ps lieferte nichts", quelle="Inventar")
             return
@@ -485,7 +503,9 @@ class Inventar(object):
         roh_stand = json.dumps(stand, sort_keys=True, ensure_ascii=False).encode("utf-8")
         d.roh.schreibe({"e": "inventar", "n": {x: len(stand[x]) for x in ("hg", "ag", "ports", "launchd", "konfig")},
                         "sha": sha(roh_stand),
-                        "aend": [[a[0], a[1], a[2], a[3][:300]] for a in (aend or [])][:200]}, ts)
+                        "aend": [[a[0], a[1], a[2], a[3][:300]] for a in (aend or [])][:200],
+                        # 2c-10: Dauer der Schritte (Sekunden), «auswerten» bis hier
+                        "dauer": dict(r.get("dauer") or {}, auswerten=round(time.time() - t_auswerten, 3))}, ts)
         self.aktuell_schreiben(ts, stand)
         H.schreibe_json_atomar(self.zustand_pfad, {"stand": stand, "zeit": int(ts)}, d.live)
         self.vorher = stand

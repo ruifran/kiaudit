@@ -3,6 +3,25 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-10 (Dezember 2026)
+
+Lücken im ES-Strom bei der Inventaraufnahme, Messungen auf dem Mac (Einzelheiten im Installationsprotokoll).
+
+### Korrigiert
+- Der Leser liest eslogger in Blöcken (bis 16 KB, nur ganze Zeilen) statt Zeile für Zeile und legt ganze Blöcke in
+  die Warteschlange. Gemessen: Bei jeder Inventaraufnahme fehlten dem Daemon gut 100 Ereignisse, eine zweite,
+  unabhängige eslogger-Aufnahme hatte zur selben Zeit keine Lücke. Die Ereignisse gingen also auf dem Weg zum Daemon
+  verloren: Er leerte die Pipe kurz zu langsam. Die Massnahmen aus 2c-9 (GIL) reichten nicht; sie bleiben drin.
+- Die Warteschlange zählt jetzt Blöcke: höchstens 2000 (≈ 32 MB), HINWEIS «Rückstau» ab 1000.
+
+### Verbessert
+- Die Inventaraufnahme schreibt die Dauer jedes Schritts (ps, lsof, launchctl, Dateien, Programmpfade, Auswertung)
+  in ihren Eintrag im Rohprotokoll. Damit lässt sich eine weitere Lücke einem Schritt zuordnen.
+
+### Tests
+- Fall R18 in `tests/test_2c.py` (Leser in Blöcken, Zeile über Blockgrenze, Zeile ohne Zeilenende), scheitert
+  gegen 2c-9.
+
 ## 2c-9 (Dezember 2026)
 
 Erste Betriebsstunde auf dem Mac und Prüfung des Installationsprotokolls durch Mistral.

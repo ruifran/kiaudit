@@ -47,7 +47,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-9"
+VERSION = "2c-10"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -1891,21 +1891,37 @@ def baum_saeen(d, nachschlagen):
     return len(d.baum.k)
 
 
-WARTESCHLANGE = 20000
+# 2c-10: Die Warteschlange enthält Blöcke (bis 16 KB, also mehrere Zeilen) statt einzelner Zeilen.
+# 2000 Blöcke ≈ 32 MB bei Rückstau (L2: begrenzt statt ≈ 400 MB).
+WARTESCHLANGE = 2000
+LESEBLOCK = 1 << 14
 
 
 def rueckstau(d, ts, laenge):
     """2c-2: HINWEIS, wenn der Daemon nicht nachkommt (höchstens einmal pro Stunde). Läuft die Warteschlange voll,
     bremst eslogger, und Endpoint Security verwirft Ereignisse (dann folgt die WARNUNG «Lücke im ES-Strom»)."""
     if laenge >= WARTESCHLANGE // 2 and d.einmal(datum_lokal(ts), "rueckstau", zeit_lokal(ts)[:13]):
-        d.meldung(ts, "HINWEIS", "Rückstau: %d von %d Zeilen in der Warteschlange" % (laenge, WARTESCHLANGE),
+        d.meldung(ts, "HINWEIS", "Rückstau: %d von %d Blöcken in der Warteschlange" % (laenge, WARTESCHLANGE),
                   quelle="Kennzahlen")
 
 
 def leser(rohr, q, art):
+    """Liest die Ausgabe von eslogger. 2c-10: in Blöcken statt Zeile für Zeile. Zeilenweise brauchte der Leser für
+    jede Zeile das GIL und den Python-Code von queue.put; unter Last (Inventaraufnahme) leerte er die Pipe zu langsam,
+    eslogger blockierte, und Endpoint Security verwarf Ereignisse. Gemessen: Eine zweite eslogger-Instanz hatte zur
+    selben Zeit keine Lücke. Ein Block enthält nur ganze Zeilen; ein angefangener Rest wartet auf den nächsten Block."""
+    rest = b""
     try:
-        for zeile in iter(rohr.readline, b""):
-            q.put((art, zeile))
+        while True:
+            block = rohr.read1(LESEBLOCK)
+            if not block:
+                break
+            zeilen = (rest + block).splitlines(True)
+            rest = zeilen.pop() if not zeilen[-1].endswith(b"\n") else b""
+            if zeilen:
+                q.put((art, zeilen))
+        if rest:
+            q.put((art, [rest]))
     finally:
         q.put(("ende", art))
 
@@ -2001,7 +2017,8 @@ def main_live(a):
         jetzt = time.time()
         try:
             if art == "es":
-                d.verarbeite(inhalt, jetzt)
+                for zeile in inhalt:  # 2c-10: ein Block mit mehreren Zeilen
+                    d.verarbeite(zeile, jetzt)
             elif art == "cu":
                 d.cu_aktivieren(jetzt, inhalt[0], inhalt[1])
             elif art == "eigen":
