@@ -196,7 +196,8 @@ Real protection only comes from a copy outside the Mac (e.g. syslog to a NAS, no
 - Program with an AI characteristic (team ID or name) but without a profile → HINWEIS «möglicher neuer Agent»
   (possible new agent).
 - «Interner Fehler» (internal error) at most 5× per hour as WARNUNG, the rest is counted (2c, M3).
-- Queue between eslogger and processing half full → HINWEIS «Rückstau» (backlog) (at most once per hour, 2c-2).
+- Queue between eslogger and processing half full → HINWEIS «Rückstau» (backlog) (at most once per hour, 2c-2). Since
+  2c-10 the reader takes eslogger output in blocks of up to 16 KB (whole lines only); the queue holds at most 2000 blocks.
 
 ## Metrics (2c-2)
 

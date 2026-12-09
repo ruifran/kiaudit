@@ -896,6 +896,33 @@ def fall_r17_schluessel(code):
 FAELLE += [("R17 Schlüssel", fall_r17_schluessel)]
 
 
+# ---------------------------------------------------------------------------
+# 2c-10: Lücken im ES-Strom bei der Inventaraufnahme (Installation auf dem Mac)
+# ---------------------------------------------------------------------------
+
+def fall_r18_leser_bloecke(code):
+    """R18: Der Leser liest eslogger in Blöcken. Alle Zeilen kommen vollständig und in der richtigen Reihenfolge an,
+    auch wenn eine Zeile über eine Blockgrenze geht, und am Schluss kommt «ende». Weniger Einträge als Zeilen."""
+    import io
+    import queue as qmod
+    zeilen = [("{\"global_seq_num\":%d,\"x\":\"%s\"}\n" % (i, "a" * (i * 37 % 3000))).encode() for i in range(2000)]
+    zeilen.append(b'{"global_seq_num":2000,"ohne_zeilenende":1}')
+    q = qmod.Queue()
+    M.leser(io.BufferedReader(io.BytesIO(b"".join(zeilen)), buffer_size=M.LESEBLOCK), q, "es")
+    eintraege = []
+    while not q.empty():
+        eintraege.append(q.get())
+    ende = eintraege and eintraege[-1] == ("ende", "es")
+    gelesen = [z for art, inhalt in eintraege[:-1] for z in inhalt]
+    ok = ende and gelesen == zeilen and len(eintraege) - 1 < len(zeilen) // 5
+    return ok, "%d Zeilen in %d Blöcken, vollständig" % (len(gelesen), len(eintraege) - 1) if ok else \
+        "Zeilen %d von %d, gleich %s, Blöcke %d, ende %s" % (len(gelesen), len(zeilen), gelesen == zeilen,
+                                                          len(eintraege) - 1, ende)
+
+
+FAELLE += [("R18 Leser-Blöcke", fall_r18_leser_bloecke)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()
