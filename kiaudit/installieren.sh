@@ -115,6 +115,16 @@ fi
   || stopp "Python ab 3.7 nötig"
 CLANG=$(xcrun --find clang 2>/dev/null || true)
 [[ -x $CLANG ]] && ok "Compiler: $CLANG" || stopp "clang fehlt (Xcode Command Line Tools)"
+# 2c-7: Der direkt aufgerufene clang aus der Xcode-Toolchain kennt das macOS-SDK nicht von selbst (sudo setzt kein
+# SDKROOT) und findet dann errno.h nicht. Darum SDK ausdrücklich angeben und schon hier probeweise übersetzen.
+SDK=$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)
+[[ -n $SDK && -d $SDK ]] && ok "macOS-SDK: $SDK" || stopp "macOS-SDK nicht gefunden (xcrun --sdk macosx --show-sdk-path)"
+if "$CLANG" -isysroot "$SDK" -fsyntax-only -Wall "$QUELLE/kiaudit-starter.c" 2>"$KOPIE/clang-probe.txt"; then
+  ok "kiaudit-starter.c lässt sich übersetzen"
+else
+  sed 's/^/    /' "$KOPIE/clang-probe.txt"
+  stopp "kiaudit-starter.c lässt sich nicht übersetzen"
+fi
 command -v codesign >/dev/null && ok "codesign vorhanden" || stopp "codesign fehlt"
 TN=""
 for p in /opt/homebrew/bin/terminal-notifier /usr/local/bin/terminal-notifier; do
@@ -183,8 +193,9 @@ else
     "kiaudit-starter ist das kleine C-Programm, das launchd startet. Nur es erhält Festplattenvollzugriff," \
     "nicht python3. Es wird kompiliert und ad-hoc signiert (Kennung ch.kiaudit.starter)." \
     "Achtung: Ein neu gebauter Starter braucht den Festplattenvollzugriff neu (Schritt weiter unten)."
-  TMP=$(mktemp -d)
-  "$CLANG" -O2 -Wall -o "$TMP/kiaudit-starter" "$QUELLE/kiaudit-starter.c"
+  TMP="$KOPIE/bau"  # 2c-7: im root-eigenen Prüfordner, wird mit ihm gelöscht, auch bei Abbruch
+  mkdir -m 0700 "$TMP"
+  "$CLANG" -isysroot "$SDK" -O2 -Wall -o "$TMP/kiaudit-starter" "$QUELLE/kiaudit-starter.c"
   codesign -s - -f --identifier ch.kiaudit.starter "$TMP/kiaudit-starter"
   install -o root -g wheel -m 0755 "$TMP/kiaudit-starter" "$BIN/kiaudit-starter"
   echo "$SHA_NEU" > "$BIN/kiaudit-starter.c.sha256"
