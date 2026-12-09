@@ -4,7 +4,7 @@
 2026-11-16 12:08:56 | HINWEIS | claude-desktop | Computer Use | Computer Use aktiv | Signal: app-cu-helper läuft | 
 2026-11-16 12:09:04 | INFO | Benutzer/claude-desktop? | Computer Use? (TextEdit) | angelegt | ~/Desktop/Ohne Titel.rtf | #65498
 == ./system/2026-11-16.log
-2026-11-16 12:06:43 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-6, Nachspielen von eslogger-1b2.jsonl | 
+2026-11-16 12:06:43 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-7, Nachspielen von eslogger-1b2.jsonl | 
 2026-11-16 12:06:51 | INFO | Benutzer | com.docker.backend | heikler Pfad: gelöscht | /usr/local/bin/hub-tool | #587
 2026-11-16 12:08:56 | HINWEIS | claude-desktop | Computer Use | Computer Use aktiv | Signal: app-cu-helper läuft | 
 2026-11-16 12:11:43 | INFO | claude-desktop | Computer Use | Computer-Use-Fenster beendet | claude-desktop | 
