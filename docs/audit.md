@@ -1,40 +1,42 @@
-# Audit vor der Installation
+# Audit before installation
 
-Am 16.11.2026 wurde Version 2b-1 vor der ersten Installation vollständig gelesen und geprüft (pyflakes, vermin,
-shellcheck, Nachspielen der Aufnahmen, Nachstellen einzelner Befunde mit dem Daemon-Code). Version 2c behebt die
-meisten Befunde. Für jede Korrektur gibt es einen Fall in `tests/test_2c.py`. Gegen 2b-1 schlagen alle Fälle fehl,
-die Tests erkennen die Fehler also.
+On 16 November 2026, version 2b-1 was read and checked in full before its first installation (pyflakes, vermin,
+shellcheck, replaying the recordings, reproducing individual findings with the daemon code). Version 2c fixes most
+findings. For each fix there is a case in `tests/test_2c.py`. Against 2b-1 all cases fail, so the tests detect the
+bugs.
 
-| Befund | Beschreibung | Stand |
+Severity: H = high, M = medium, L = low.
+
+| Finding | Description | Status |
 |---|---|---|
-| H1 | Die Liste eigener Hilfsprozesse wurde nie geleert. Nach dem Umlauf der PIDs wurden fremde Prozesse mit einer alten PID komplett ignoriert. | behoben: pid wird bei `exit` (und bei neuem `fork`) freigegeben |
-| H2 | `sudo bash installieren.sh` lief aus einem Ordner, in den Agenten schreiben dürfen. | behoben: Kopie in root-eigenen Ordner, Prüfung gegen `PRUEFSUMMEN.sha256`, nur aus der Kopie installieren. Nur auf dem Mac prüfbar, kein automatischer Test |
-| H3 | Schreibzugriffe von Claude.app auf `claude_desktop_config.json` und `Claude Extensions/` galten als Eigenbetrieb. Eine neue Desktop-Extension (MCP-Server) blieb unbemerkt. | behoben: `beobachten_pfade` (HINWEIS), Inventar vergleicht Namen in Konfigurationsordnern |
-| M1 | Jeder Prozess mit Benutzerrechten konnte den Mitteilungsdienst unbemerkt abschalten. | behoben: Inventar-Wächter, WARNUNG bei `launchctl` mit «kiaudit», Zustandsordner ist heikler Pfad |
-| M2 | Heikle Pfade fehlten (`/opt/homebrew/`, `~/.local/bin/`, `~/.condarc`, `~/.config/gh/`), `/etc/` wirkte nie. | behoben; Meldungen pro Bereich zusammengefasst, damit z.B. `brew upgrade` nicht hunderte Zeilen erzeugt |
-| M3 | «Interner Fehler» ohne Mengenbegrenzung. | behoben: höchstens 5 pro Stunde, Rest gezählt |
-| M4 | Falsche WARNUNG «Rohprotokoll verändert» nach jedem unsauberen Ende. | behoben: Zustands-Hash in der Datei suchen; halbe Zeilen mit Eintrag `abbruch`, `kiaudit_pruefen.py` akzeptiert sie |
-| M5 | Abhängigkeit von `/usr/bin/python3` (Xcode-Lizenz nach Updates). | offen; Installer prüft vor der Installation, gemeinsame Abhängigkeit mit dem Mitteilungsdienst dokumentiert (2c-6) |
-| M6 | Lückenprüfung hing am exakten Textformat von eslogger. | behoben: Regex mit Leerzeichen, WARNUNG nach 100 Ereignissen ohne Sequenznummer |
-| L1 | Aufbewahrung löschte vor dem Festhalten des Hashes. | behoben |
-| L2 | Warteschlange 200'000 Zeilen (bis rund 400 MB RAM bei Rückstau). | behoben: 20'000 |
-| L3 | Mitteilungsdienst schrieb seinen Zustand alle 5 s. | behoben: nur bei Änderung |
-| L4 | osascript-Ersatzweg zeigte Umlaute als `\u`-Folgen. | behoben |
-| L5 | Uhrsprung zurück über Mitternacht ergibt einen falschen Kettenfehler. | offen (selten) |
-| L6 | `launchctl print \| grep -q` mit `pipefail` konnte fälschlich «läuft nicht» melden. | behoben |
-| L7 | `deinstallieren.sh` löschte den letzten Hash. | behoben: wird zu den Protokollen gesichert |
-| L8 | Beim Systemstart gilt der erste Benutzer ab uid 501 als Benutzer. | offen (bei einem Konto kein Problem) |
+| H1 | The list of own helper processes was never cleared. After PIDs wrapped around, other processes with an old PID were ignored completely. | fixed: the pid is released on `exit` (and on a new `fork`) |
+| H2 | `sudo bash installieren.sh` ran from a folder that agents are allowed to write to. | fixed: copy into a root-owned folder, check against `PRUEFSUMMEN.sha256`, install only from the copy. Can only be checked on the Mac, no automated test |
+| H3 | Writes by Claude.app to `claude_desktop_config.json` and `Claude Extensions/` counted as the app's own housekeeping. A new desktop extension (MCP server) went unnoticed. | fixed: `beobachten_pfade` (HINWEIS), the inventory compares names in configuration folders |
+| M1 | Any process with user rights could switch off the notification service unnoticed. | fixed: inventory watchdog, WARNUNG on `launchctl` with «kiaudit», the state folder is a sensitive path |
+| M2 | Sensitive paths were missing (`/opt/homebrew/`, `~/.local/bin/`, `~/.condarc`, `~/.config/gh/`), `/etc/` never took effect. | fixed; reports are summarised per area so that e.g. `brew upgrade` does not produce hundreds of lines |
+| M3 | «Interner Fehler» (internal error) without a rate limit. | fixed: at most 5 per hour, the rest counted |
+| M4 | False WARNUNG «Rohprotokoll verändert» (raw log modified) after every unclean shutdown. | fixed: look for the state hash in the file; half lines with an entry `abbruch`, `kiaudit_pruefen.py` accepts them |
+| M5 | Dependency on `/usr/bin/python3` (Xcode licence after updates). | open; the installer checks before installing, the shared dependency with the notification service is documented (2c-6) |
+| M6 | The gap check depended on eslogger's exact text format. | fixed: regex allowing spaces, WARNUNG after 100 events without a sequence number |
+| L1 | Retention deleted before recording the hash. | fixed |
+| L2 | Queue of 200,000 lines (up to about 400 MB RAM on backlog). | fixed: 20,000 |
+| L3 | The notification service wrote its state every 5 s. | fixed: only on change |
+| L4 | The osascript fallback showed umlauts as `\u` sequences. | fixed |
+| L5 | A clock jump back across midnight produces a false chain error. | open (rare) |
+| L6 | `launchctl print \| grep -q` with `pipefail` could wrongly report «läuft nicht» (not running). | fixed |
+| L7 | `deinstallieren.sh` deleted the last hash. | fixed: saved next to the logs |
+| L8 | At system startup the first user from uid 501 counts as the user. | open (no problem with a single account) |
 
-Zusätzlich in 2c:
+Also in 2c:
 
-- Muster für Browser-Downloads enger (genau 6 Zeichen nach dem Präfix). Vorher konnten Einstellungsdateien der App
-  als Download erscheinen.
-- Eigener Schreibweg «App (atomar)» für das atomare Schreiben von Claude.app.
-- Rückkopie-Muster enger (6 Zeichen).
-- Entfernt: `/etc/` und doppelte KIAudit-Pfade in `heikle_pfade`, ungenutzte Variable im Installer.
+- Narrower pattern for browser downloads (exactly 6 characters after the prefix). Before, settings files of the
+  app could appear as downloads.
+- Separate write path «App (atomar)» (app, atomic) for Claude.app's atomic writes.
+- Narrower copy-back pattern (6 characters).
+- Removed: `/etc/` and duplicate KIAudit paths in `heikle_pfade`, unused variable in the installer.
 
-Noch nicht aufgeräumt: inaktive Signale (`unified_log`, `es_prozess`) und `Inventar.letzte`.
+Not yet cleaned up: inactive signals (`unified_log`, `es_prozess`) and `Inventar.letzte`.
 
-## Grenzen
+## Limits
 
-Siehe [architektur.md](architektur.md#grenzen).
+See [architektur.md](architektur.md#limits).

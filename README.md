@@ -17,7 +17,8 @@ only the Python 3.9 standard library that ships with macOS, and never opens a ne
 > (see [Tests](#tests)). It has **not yet been run continuously** on a real Mac. Expect rough edges. Read the code
 > before you install anything that runs as root.
 
-Code, comments and log output are in German. The documentation in `docs/` is in German as well.
+Code, comments and log output are in German. The documentation in `docs/` is in English; a German overview is in
+[LIESMICH.md](LIESMICH.md).
 
 ## What it does
 

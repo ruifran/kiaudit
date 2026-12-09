@@ -13,6 +13,8 @@ als root. Architektur: `docs/architektur.md`. Messungen, auf denen die Erkennung
   keine `X | Y`-Typannotationen, keine Pakete von PyPI. Prüfen mit `vermin -t=3.9- kiaudit/*.py`.
 - Keine Netzwerkverbindungen im Code.
 - Code, Kommentare und Meldungen auf Deutsch (Schweizer Schreibweise, kein ß).
+- Doku in `docs/` und `README.md` auf Englisch (britische Schreibweise), `LIESMICH.md` auf Deutsch. Deutsche
+  Begriffe aus Protokollen und `agenten.conf` wörtlich zitieren, bei Bedarf mit Übersetzung in Klammern.
 - Der Daemon läuft als root: Pfade aus dem Home des Benutzers nie blind folgen (`lstat`, `O_NOFOLLOW`).
 - Echte eslogger-Aufnahmen nie einchecken. Nur über `tests/werkzeuge/reduzieren.py` und von Hand geprüft.
 - Nach jeder Änderung in `kiaudit/` die Prüfsummen neu schreiben (Befehl in `CONTRIBUTING.md`) und die
