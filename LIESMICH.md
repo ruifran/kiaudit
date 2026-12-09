@@ -83,8 +83,8 @@ Dateien vorher.
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-10:
-   `200537b1c16fb92f3a77772c2ebb3b19c1441ca3edc0c1c5681ecae5f3e130c4`
+   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-11:
+   `8d814f643f86e583cb60286ee945e916703bd56d69ac974b362ccfc9c74746d4`
    Mit einer zweiten Quelle ausserhalb dieses Repos vergleichen (z.B. dem Wert, den du beim Durchsehen dieser
    Version notiert hast). Eine Prüfsumme, die nur neben dem Code steht, schützt vor Übertragungsfehlern, nicht vor
    jemandem, der das Repo ändern kann.

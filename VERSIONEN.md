@@ -15,6 +15,7 @@
 | 09.12.2026 | `4b967ea` | KIAudit 2c-7: Installer kopiert installieren.sh und deinstallieren.sh in die Prüfkopie (Trockenlauf auf dem Mac), Deinstallation vollständiger |
 | 09.12.2026 | `336d7cc` | KIAudit 2c-8: Starter mit macOS-SDK übersetzen, Probeübersetzung im Trockenlauf |
 | 09.12.2026 | `3b3bbda` | KIAudit 2c-9: keine ES-Lücken mehr durch die Inventaraufnahme, bootstrap-Fehler abgefangen |
-| 09.12.2026 | (dieser Commit) | KIAudit 2c-10: eslogger in Blöcken lesen (Lücken bei der Inventaraufnahme), Dauer der Inventarschritte |
+| 09.12.2026 | `b8323a8` | KIAudit 2c-10: eslogger in Blöcken lesen (Lücken bei der Inventaraufnahme), Dauer der Inventarschritte |
+| 09.12.2026 | (dieser Commit) | KIAudit 2c-11: eslogger in eigener Prozessgruppe (Ursache der Lücken im ES-Strom) |
 
 Ab 2c-1r stehen die Einzelheiten jeder Version in [CHANGELOG.md](CHANGELOG.md). Neue Versionen: dort beschreiben und hier eine Zeile ergänzen.

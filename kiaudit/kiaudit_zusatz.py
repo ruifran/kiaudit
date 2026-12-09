@@ -77,7 +77,9 @@ def _dauer(dauer, name, t0):
 def pause_fuer_leser():
     """2c-9: Die Inventaraufnahme läuft in einem eigenen Thread. Ihre reinen Python-Schleifen halten das GIL so lange,
     dass der Leser-Thread die Pipe von eslogger nicht schnell genug leert; dann verwirft Endpoint Security Ereignisse
-    (gemessen: Lücken genau zu den Inventarzeitpunkten). Eine kurze Pause gibt das GIL frei."""
+    (gemessen: Lücken genau zu den Inventarzeitpunkten). Eine kurze Pause gibt das GIL frei.
+    2c-11: Die Lücken hatten eine andere Ursache (eslogger in der Prozessgruppe des Daemons). Die Pause bleibt,
+    sie kostet fast nichts."""
     time.sleep(0.001)
 
 

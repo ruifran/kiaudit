@@ -3,7 +3,7 @@
 2026-11-16 11:51:16 | INFO | claude-desktop | Shell | angelegt, dann gelöscht | ~/Downloads/~:Claude-Test/t1b-loeschen.txt | #2886–3141
 2026-11-16 11:51:31 | INFO | claude-desktop | Rückkopie | angelegt | ~/Downloads/~:Claude-Test/t1b-cloud.txt | #3697
 == ./system/2026-11-16.log
-2026-11-16 11:50:55 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-10, Nachspielen von es-test-1b.jsonl | 
+2026-11-16 11:50:55 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-11, Nachspielen von es-test-1b.jsonl | 
 2026-11-16 11:54:46 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
 == Statistik
 {"gelesen": 8474, "eigenbetrieb": 115, "behalten": 12}
