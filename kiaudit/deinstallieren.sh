@@ -3,6 +3,17 @@
 #   sudo bash deinstallieren.sh
 # Fragt, ob die Protokolle bleiben sollen (Standard: ja, sie bleiben).
 # Das Anhalten des Daemons steht als «Daemon beendet» im Protokoll und (ab Phase 4) auf dem NAS.
+#
+# Entfernt alles, was installieren.sh anlegt:
+#   /Library/Application Support/KIAudit/                Programme, agenten.conf (auch Sicherungen), Zustand
+#   /Library/LaunchDaemons/ch.kiaudit.daemon.plist       von macOS vorgegebener Ort für Daemons
+#   /Library/LaunchAgents/ch.kiaudit.mitteilung.plist    von macOS vorgegebener Ort für Benutzerdienste
+#   ~/.zshrc: die Hook-Zeile (Sicherung daneben)
+#   ~/Library/Logs/KIAudit-zsh/, ~/Library/Application Support/KIAudit-Mitteilung/,
+#   ~/Library/Logs/KIAudit-Mitteilung.log                 Dateien der Teile, die als Benutzer laufen
+#   /private/var/root/kiaudit-install.*                  Prüfkopie eines abgebrochenen Installers
+#   /Library/Logs/KIAudit/                               nur auf Wunsch (Frage am Schluss)
+# Von Hand bleibt: Eintrag kiaudit-starter im Festplattenvollzugriff (macOS lässt ihn nur dort entfernen).
 
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -48,6 +59,11 @@ if [[ -f $ZSHRC ]] && grep -qF 'KIAudit/kiaudit.zsh' "$ZSHRC"; then
 fi
 rm -rf "$HOME_B/Library/Logs/KIAudit-zsh" "$HOME_B/Library/Application Support/KIAudit-Mitteilung"
 rm -f "$HOME_B/Library/Logs/KIAudit-Mitteilung.log"
+ok "Dateien in deinem Library-Ordner entfernt (KIAudit-zsh, KIAudit-Mitteilung)"
+# 2c-7: Prüfkopie eines abgebrochenen Installers (normalerweise löscht der Installer sie selbst)
+for k in /private/var/root/kiaudit-install.*; do
+  [[ -d $k && ! -L $k ]] && rm -rf "$k" && ok "alte Prüfkopie entfernt: $k"
+done
 
 if frage_ja "Auch alle Protokolle in $LOGS löschen?"; then
   rm -rf "$LOGS"
@@ -56,6 +72,27 @@ else
   ok "Protokolle bleiben in $LOGS"
 fi
 
+# 2c-7: Kontrolle, ob noch etwas übrig ist
+fett "Kontrolle"
+REST=0
+for p in "$ZIEL" "/Library/LaunchDaemons/$D_LABEL.plist" "/Library/LaunchAgents/$A_LABEL.plist" \
+         "$HOME_B/Library/Logs/KIAudit-zsh" "$HOME_B/Library/Application Support/KIAudit-Mitteilung"; do
+  if [[ -e $p || -L $p ]]; then printf '  \033[33m!\033[0m noch vorhanden: %s\n' "$p"; REST=1; fi
+done
+if launchctl print "system/$D_LABEL" >/dev/null 2>&1; then echo "  ! Daemon ist noch geladen"; REST=1; fi
+if launchctl print "gui/$UID_B/$A_LABEL" >/dev/null 2>&1; then echo "  ! Mitteilungsdienst ist noch geladen"; REST=1; fi
+if [[ -f $ZSHRC ]] && grep -qF 'KIAudit/kiaudit.zsh' "$ZSHRC"; then echo "  ! Hook-Zeile steht noch in ~/.zshrc"; REST=1; fi
+if pgrep -x eslogger >/dev/null; then
+  echo "  ! eslogger läuft noch (KIAudit oder ein anderes Programm): pgrep -lf eslogger"; REST=1
+fi
+[[ $REST == 0 ]] && ok "keine Programmteile von KIAudit mehr vorhanden"
+[[ -d $LOGS ]] && echo "  Protokolle bleiben: $LOGS"
+for z in "$ZSHRC".vor-kiaudit*; do
+  [[ -e $z ]] && echo "  Sicherung deiner ~/.zshrc bleibt (kannst du löschen): $z"
+done
+
 fett "Noch von Hand:"
 echo "  Systemeinstellungen → Datenschutz & Sicherheit → Festplattenvollzugriff:"
-echo "  Eintrag kiaudit-starter mit «−» entfernen."
+echo "  Eintrag kiaudit-starter mit «−» entfernen (die Einstellungen öffnen sich jetzt)."
+echo "  Falls du in BlockBlock eine Regel für KIAudit gemerkt hast: dort entfernen."
+launchctl asuser "$UID_B" sudo -u "$BENUTZER" open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" 2>/dev/null || true

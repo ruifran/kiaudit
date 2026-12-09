@@ -11,6 +11,7 @@
 | 08.12.2026 | `9899d5d` | KIAudit 2c-3: Verbesserungen aus der zweiten Review-Runde (pidversion, Unterbrechungen, Tagesbericht, fsync) |
 | 08.12.2026 | `27f40c7` | KIAudit 2c-4: Korrekturen aus der dritten Review-Runde (Claude Code vs. Desktop, pidversion, Mitternacht, Umbenennen, Protokollordner) |
 | 08.12.2026 | `a8f39bf` | KIAudit 2c-5: `original_ppid` beim Prozessvergleich (Rückmeldung Gemini) |
-| 09.12.2026 | (dieser Commit) | KIAudit 2c-6: Schwärzung freistehender Schlüssel, Doku zu python3 und Prüfsumme (fünftes Review) |
+| 09.12.2026 | `1d872f8` | KIAudit 2c-6: Schwärzung freistehender Schlüssel, Doku zu python3 und Prüfsumme (fünftes Review) |
+| 09.12.2026 | (dieser Commit) | KIAudit 2c-7: Installer kopiert installieren.sh und deinstallieren.sh in die Prüfkopie (Trockenlauf auf dem Mac), Deinstallation vollständiger |
 
 Ab 2c-1r stehen die Einzelheiten jeder Version in [CHANGELOG.md](CHANGELOG.md). Neue Versionen: dort beschreiben und hier eine Zeile ergänzen.

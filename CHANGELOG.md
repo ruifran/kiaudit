@@ -3,6 +3,26 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-7 (Dezember 2026)
+
+Fehler beim ersten Trockenlauf auf dem Mac (Phase 3).
+
+### Korrigiert
+- `installieren.sh` brach in Schritt 1 immer ab («Prüfsummen stimmen nicht»): `PRUEFSUMMEN.sha256` listet auch
+  `installieren.sh` und `deinstallieren.sh`, die Prüfkopie unter `/private/var/root` enthielt sie aber nicht.
+  Die beiden Skripte werden jetzt mitkopiert und mitgeprüft (nicht installiert). Seit 2c-1r vorhanden, weil der
+  Installer nur auf macOS mit root läuft und von den Tests nicht erfasst wurde.
+
+### Verbessert
+- `deinstallieren.sh` entfernt zusätzlich eine liegengebliebene Prüfkopie eines abgebrochenen Installers
+  (`/private/var/root/kiaudit-install.*`), kontrolliert am Schluss, ob noch ein Teil von KIAudit vorhanden oder
+  geladen ist, nennt, was bewusst bleibt (Protokolle, Sicherungen der `~/.zshrc`), und öffnet die Einstellungen
+  für den Festplattenvollzugriff. Im Kopf steht die Liste aller Orte, die die Installation anlegt.
+
+### Tests
+- `tests/alle_tests.sh` Teil 6: Die Liste der Dateien für die Prüfkopie muss genau `PRUEFSUMMEN.sha256`
+  entsprechen. Scheitert gegen 2c-6.
+
 ## 2c-6 (Dezember 2026)
 
 Fünftes externes Review (fünf Befunde, Bewertung in `docs/review-2026-12.md`).

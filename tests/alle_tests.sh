@@ -8,6 +8,7 @@
 # 3. 2b-Teile: zsh-Abgleich, Inventar, Tagesbericht, Aufbewahrung (test_2b.sh)
 # 4. Ein Fall pro Audit-Korrektur (test_2c.py), dazu die Fälle aus dem Review (2c-2)
 # 5. Synthetischer Lasttest (lasttest.py): Durchsatz und begrenzter Prozessbaum
+# 6. Installer: Prüfkopie enthält alle Dateien aus PRUEFSUMMEN.sha256 (2c-7)
 set -u
 cd "$(dirname "$0")" || exit 1
 CODE=../kiaudit
@@ -75,6 +76,21 @@ if python3 lasttest.py --code $CODE > "$T/last.txt"; then
   sed 's/^/  OK      /' "$T/last.txt"
 else
   sed 's/^/    /' "$T/last.txt"; FEHLER=1
+fi
+
+echo "6. Installer"
+# Nur die Zuweisungen von DATEIEN und KOPIEREN auswerten, nicht das Skript ausführen (braucht macOS und root).
+# DATEIEN=( … ) endet an der ersten Zeile mit «)», KOPIEREN=( … ) steht auf einer Zeile.
+awk '/^DATEIEN=\(/{d=1} d{print; if (/\)/) d=0} /^KOPIEREN=\(.*\)$/{print}' $CODE/installieren.sh > "$T/listen.sh"
+touch "$T/install.diff"
+( source "$T/listen.sh"
+  printf '%s\n' "${KOPIEREN[@]}" | grep -vx PRUEFSUMMEN.sha256 | LC_ALL=C sort > "$T/kopie.txt"
+  awk '{print $2}' $CODE/PRUEFSUMMEN.sha256 | LC_ALL=C sort > "$T/summen.txt"
+  diff "$T/summen.txt" "$T/kopie.txt" > "$T/install.diff" )
+if [[ -s $T/listen.sh && ! -s $T/install.diff ]] && grep -q '^KOPIEREN=(' "$T/listen.sh"; then
+  echo "  OK      Prüfkopie enthält alle Dateien aus PRUEFSUMMEN.sha256"
+else
+  echo "  FEHLER  Prüfkopie und PRUEFSUMMEN.sha256 passen nicht zusammen:"; sed 's/^/    /' "$T/install.diff"; FEHLER=1
 fi
 
 echo

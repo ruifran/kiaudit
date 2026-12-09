@@ -30,6 +30,9 @@ A_PLIST="/Library/LaunchAgents/$A_LABEL.plist"
 HOOK_ZEILE='[[ -r "/Library/Application Support/KIAudit/kiaudit.zsh" ]] && source "/Library/Application Support/KIAudit/kiaudit.zsh"  # KIAudit-Hook'
 DATEIEN=(kiaudit_daemon.py kiaudit_zusatz.py kiaudit_pruefen.py kiaudit_mitteilung.py kiaudit-starter.c
          kiaudit.zsh agenten.conf ch.kiaudit.daemon.plist ch.kiaudit.mitteilung.plist)
+# 2c-7: Alles, was in PRUEFSUMMEN.sha256 steht, muss in die Prüfkopie, sonst scheitert «shasum -c» dort.
+# Die beiden Skripte werden nur geprüft, nicht installiert.
+KOPIEREN=("${DATEIEN[@]}" installieren.sh deinstallieren.sh PRUEFSUMMEN.sha256)
 NR=0
 NUR_PRUEFEN=0
 PRUEFSUMME_SOLL=""
@@ -73,7 +76,7 @@ schritt "Dateien in einen root-eigenen Ordner kopieren und Prüfsummen vergleich
 [[ -f "$QUELLE/PRUEFSUMMEN.sha256" ]] || stopp "PRUEFSUMMEN.sha256 fehlt im Quellordner"
 KOPIE=$(mktemp -d /private/var/root/kiaudit-install.XXXXXX)
 trap 'rm -rf "$KOPIE"' EXIT
-for f in "${DATEIEN[@]}" PRUEFSUMMEN.sha256; do
+for f in "${KOPIEREN[@]}"; do
   [[ -f "$QUELLE/$f" && ! -L "$QUELLE/$f" ]] || stopp "Datei fehlt oder ist ein Symlink: $f"
   cp "$QUELLE/$f" "$KOPIE/$f"
 done
