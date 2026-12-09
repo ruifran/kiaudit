@@ -47,7 +47,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-11"
+VERSION = "2c-12"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -2036,6 +2036,9 @@ def main_live(a):
             elif art == "fehler":
                 d.meldung(jetzt, "WARNUNG", inhalt)
             elif art == "ende" and inhalt == "es":
+                # 2c-12: eslogger blendet sein eigenes exit aus (eigene Prozessgruppe), seine pid würde sonst in
+                # eigene_pids bleiben und einen späteren fremden Prozess mit derselben pid verbergen (Mistral 2.5)
+                d.eigene_pids.discard(es.pid)
                 code = es.wait()
                 neustarts += 1
                 d.meldung(jetzt, "WARNUNG", "eslogger beendet (Code %s), Neustart %d" % (code, neustarts))
@@ -2052,8 +2055,17 @@ def main_live(a):
         except Exception as e:
             d.interner_fehler(jetzt, e)
     STOPP.set()
+    # 2c-12: eslogger läuft in eigener Prozessgruppe und wird von launchd nicht mitbeendet: kurz warten, notfalls
+    # hart beenden, damit kein alter eslogger stehen bleibt (Gemini 3.2, Mistral 3.2)
     try:
         es.terminate()
+        es.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            es.kill()
+            es.wait(timeout=3)
+        except Exception:
+            pass
     except Exception:
         pass
     d.stopp(time.time(), grund)
