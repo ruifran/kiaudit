@@ -1115,6 +1115,32 @@ FAELLE += [("R21 Papierkorb", fall_r21_papierkorb), ("R22 plist Pipe", fall_r22_
            ("R27 Puffer Schreibfehler", fall_r27_puffer_schreibfehler)]
 
 
+def fall_r28_gemini_desktop(code):
+    """R28 (2c-14): Gemini-App für macOS. Ein mitgelieferter MCP-Server schreibt eine Datei -> Agent gemini-desktop,
+    Schreibweg «MCP-Server». Die FinderSync-Erweiterung gilt nicht mehr als «möglicher neuer Agent»."""
+    u = Umgebung(code, "r28")
+    u.daemon()
+    app = "/Applications/Gemini.app/Contents/"
+    gm = P(6100, 1, app + "MacOS/Gemini", "com.google.GeminiMacOS", "EQHXZ8M8AV")
+    fs = P(6101, 1, app + "PlugIns/FinderSyncExtension.appex/Contents/MacOS/FinderSyncExtension",
+           "com.google.GeminiMacOS.FinderSync", "EQHXZ8M8AV")
+    u.ev(fs, "exec", {"target": fs, "args": ["FinderSyncExtension"]})
+    mcp = P(6102, 6100, app + "Helpers/git_mcp_server", "git_mcp_server", "EQHXZ8M8AV", rp=6100)
+    u.ev(gm, "fork", {"child": mcp})
+    u.ev(mcp, "exec", {"target": mcp, "args": ["git_mcp_server"]})
+    ziel = u.home + "/proj/README.md"
+    u.ev(mcp, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(mcp, "close", {"modified": True, "target": datei(ziel)})
+    u.ende()
+    a = u.lesen("agenten/gemini-desktop/2026-11-16.log")
+    ok = "README.md" in a and "MCP-Server" in a and "möglicher neuer Agent" not in u.alle()
+    u.weg()
+    return ok, "Gemini-App erkannt, Schreibweg MCP-Server" if ok else "Gemini-App nicht erkannt"
+
+
+FAELLE += [("R28 Gemini-App", fall_r28_gemini_desktop)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()
