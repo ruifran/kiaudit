@@ -198,6 +198,10 @@ Real protection only comes from a copy outside the Mac (e.g. syslog to a NAS, no
 - «Interner Fehler» (internal error) at most 5× per hour as WARNUNG, the rest is counted (2c, M3).
 - Queue between eslogger and processing half full → HINWEIS «Rückstau» (backlog) (at most once per hour, 2c-2). Since
   2c-10 the reader takes eslogger output in blocks of up to 16 KB (whole lines only); the queue holds at most 2000 blocks.
+- eslogger runs in its own process group (2c-11). eslogger hides events from processes in its own process group
+  (man eslogger) but still uses up their `global_seq_num`. Started in the daemon's group, it turned the daemon's own
+  activity (inventory, start-up) into «Lücke im ES-Strom» (gap in the ES stream) warnings. The daemon filters its own
+  processes itself (`eigene_pids`, inherited through fork).
 
 ## Metrics (2c-2)
 

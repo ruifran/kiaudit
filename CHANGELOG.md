@@ -3,6 +3,23 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-11 (Dezember 2026)
+
+Ursache der Lücken im ES-Strom gefunden (Einzelheiten im Installationsprotokoll).
+
+### Korrigiert
+- eslogger läuft in eigener Prozessgruppe (`start_new_session=True`). eslogger blendet Ereignisse von Prozessen seiner
+  eigenen Prozessgruppe aus (man eslogger), deren `global_seq_num` sind aber verbraucht. Weil eslogger in der Gruppe
+  des Daemons lief, erschienen die Ereignisse der Inventaraufnahme (ps, lsof, launchctl, Lesen der plists) und des
+  Starts als WARNUNG «Lücke im ES-Strom». Gemessen: eslogger und ein einziges `ps` in derselben Gruppe, ohne Last,
+  ergaben Lücken von 54 und 4 Ereignissen. Es ging also nichts Fremdes verloren. Die eigenen Prozesse filtert der
+  Daemon wie bisher selbst (`eigene_pids`, Kinder über fork). Eine Lücke ist danach ein echter Verlust.
+- Die Massnahmen aus 2c-9 (GIL) und 2c-10 (Blöcke) beruhten auf einer falschen Annahme. Sie bleiben, weil sie nicht
+  schaden; die Kommentare sind nachgeführt.
+
+### Tests
+- Fall R19 in `tests/test_2c.py` (eslogger mit eigener Prozessgruppe), scheitert gegen 2c-10.
+
 ## 2c-10 (Dezember 2026)
 
 Lücken im ES-Strom bei der Inventaraufnahme, Messungen auf dem Mac (Einzelheiten im Installationsprotokoll).

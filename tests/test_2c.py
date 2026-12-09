@@ -923,6 +923,20 @@ def fall_r18_leser_bloecke(code):
 FAELLE += [("R18 Leser-Blöcke", fall_r18_leser_bloecke)]
 
 
+def fall_r19_eslogger_eigene_gruppe(code):
+    """R19: eslogger läuft in eigener Prozessgruppe. Sonst blendet eslogger die Ereignisse des Daemons und seiner
+    Hilfsprozesse aus, verbraucht aber ihre global_seq_num, und jede Inventaraufnahme erscheint als Lücke."""
+    import inspect
+    import re
+    quelle = inspect.getsource(M.main_live)
+    m = re.search(r"subprocess\.Popen\(\[ESLOGGER\][^)]*\)", quelle, re.S)
+    ok = bool(m) and "start_new_session=True" in m.group(0)
+    return ok, "eslogger mit start_new_session=True" if ok else "eslogger ohne eigene Prozessgruppe"
+
+
+FAELLE += [("R19 eslogger eigene Prozessgruppe", fall_r19_eslogger_eigene_gruppe)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()

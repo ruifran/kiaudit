@@ -47,7 +47,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-10"
+VERSION = "2c-11"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -1909,7 +1909,9 @@ def leser(rohr, q, art):
     """Liest die Ausgabe von eslogger. 2c-10: in Blöcken statt Zeile für Zeile. Zeilenweise brauchte der Leser für
     jede Zeile das GIL und den Python-Code von queue.put; unter Last (Inventaraufnahme) leerte er die Pipe zu langsam,
     eslogger blockierte, und Endpoint Security verwarf Ereignisse. Gemessen: Eine zweite eslogger-Instanz hatte zur
-    selben Zeit keine Lücke. Ein Block enthält nur ganze Zeilen; ein angefangener Rest wartet auf den nächsten Block."""
+    selben Zeit keine Lücke. Ein Block enthält nur ganze Zeilen; ein angefangener Rest wartet auf den nächsten Block.
+    2c-11: Die Lücken hatten eine andere Ursache (eigene Prozessgruppe, siehe es_starten). Das Lesen in Blöcken
+    bleibt, weil es weniger Aufwand pro Zeile braucht."""
     rest = b""
     try:
         while True:
@@ -1984,7 +1986,13 @@ def main_live(a):
     d.kennzahlen_live = kennzahlen_live
 
     def es_starten():
-        p = subprocess.Popen([ESLOGGER] + ereignisse, stdout=subprocess.PIPE, bufsize=1 << 20)
+        # 2c-11: eslogger in eigener Prozessgruppe. eslogger blendet Ereignisse seiner eigenen Prozessgruppe aus
+        # (man eslogger), verbraucht dabei aber deren global_seq_num. In der Gruppe des Daemons erschienen dessen
+        # eigene Ereignisse (Inventar, Start) deshalb als «Lücke im ES-Strom» (gemessen: ein einziges ps in der
+        # Gruppe von eslogger ergab Lücken von 54 und 4). Die eigenen Prozesse filtert der Daemon selbst
+        # (eigene_pids, Kinder über fork), siehe verarbeite.
+        p = subprocess.Popen([ESLOGGER] + ereignisse, stdout=subprocess.PIPE, bufsize=1 << 20,
+                             start_new_session=True)
         d.eigene_pids.add(p.pid)
         threading.Thread(target=leser, args=(p.stdout, q, "es"), daemon=True).start()
         return p
