@@ -955,6 +955,166 @@ def fall_r20_eslogger_beenden(code):
 FAELLE += [("R20 eslogger beenden", fall_r20_eslogger_beenden)]
 
 
+# ---------------------------------------------------------------------------
+# 2c-13: Gesamtprüfung durch Gemini und Mistral (Dezember 2026)
+# ---------------------------------------------------------------------------
+
+def fall_r21_papierkorb(code):
+    """R21 (Gemini 1.1): Agent verschiebt viele Dateien in den Papierkorb -> WARNUNG Massenlöschung, Zeile «in den
+    Papierkorb». Vorher zählte das als Änderung (Schwelle 500 statt 50)."""
+    u = Umgebung(code, "r21")
+    d = u.daemon()
+    vm = VM(54991)
+    u.exe[54991] = VM_EXE
+    n = d.w_loesch
+    for k in range(n):
+        q = u.home + "/Claude-Test/d%03d.txt" % k
+        u.ev(vm, "rename", {"source": datei(q), "destination_type": 0,
+                            "destination": {"existing_file": datei(u.home + "/.Trash/d%03d.txt" % k)}})
+    u.ende()
+    w = u.lesen("WARNUNGEN.log")
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    ok = "Massenlöschung" in w and "Papierkorb" in a
+    u.weg()
+    return ok, "%d Dateien in den Papierkorb: Massenlöschung %s" % (n, "gemeldet" if ok else "fehlt")
+
+
+def fall_r22_plist_pipe(code):
+    """R22 (Gemini 3.4): Zwischen lstat und open wird aus der plist eine Pipe -> plist_stand hängt nicht."""
+    import threading
+    tmp = tempfile.mkdtemp(prefix="kiaudit-2c-r22-")
+    echt = os.path.join(tmp, "echt.plist")
+    with open(echt, "wb") as f:
+        f.write(b"<plist></plist>")
+    fifo = os.path.join(tmp, "x.plist")
+    os.mkfifo(fifo)
+    alt = os.lstat
+    os.lstat = lambda p, *a, **k: alt(echt) if p == fifo else alt(p, *a, **k)  # Austausch nach lstat
+    erg = []
+    t = threading.Thread(target=lambda: erg.append(Z.plist_stand(fifo)), daemon=True)
+    try:
+        t.start()
+        t.join(3)
+    finally:
+        os.lstat = alt
+    haengt = t.is_alive()
+    if haengt:
+        try:  # Thread aus dem open() befreien
+            fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+            os.close(fd)
+        except OSError:
+            pass
+        t.join(1)
+    shutil.rmtree(tmp, ignore_errors=True)
+    ok = not haengt and bool(erg) and "sha" not in erg[0]
+    return ok, "Pipe nicht gelesen: %s" % (erg[0] if erg else "hängt")
+
+
+def fall_r23_cu_heikel(code):
+    """R23 (Gemini 2.2): Während Computer Use schreibt eine App nach ~/Library/LaunchAgents -> «Computer Use?» und
+    WARNUNG (vorher nur eine INFO-Zeile pro Tag als «Benutzer»)."""
+    u = Umgebung(code, "r23")
+    d = u.daemon()
+    d.cu_aktivieren(u.t, "claude-desktop", "Test")
+    te = P(5300, 1, "/System/Applications/TextEdit.app/Contents/MacOS/TextEdit", "com.apple.TextEdit")
+    u.exe[5300] = te["executable"]["path"]
+    ziel = u.home + "/Library/LaunchAgents/com.example.neu.plist"
+    u.ev(te, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(te, "close", {"modified": True, "target": datei(ziel)})
+    u.ende()
+    w = u.lesen("WARNUNGEN.log")
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    ok = "com.example.neu.plist" in a and "Computer Use?" in a and "com.example.neu.plist" in w
+    u.weg()
+    return ok, "Schreiben in LaunchAgents während Computer Use markiert und gewarnt"
+
+
+def fall_r24_zsh_langer_befehl(code):
+    """R24 (B3, Mistral 3.2): Ein Befehl läuft länger als die Wartezeit und startet weiter Programme -> kein
+    HINWEIS «zsh-Hook meldet keine Befehle mehr»."""
+    u, d, ordner, fremd = _zsh_umgebung(code, "r24")
+    z = d.zsh
+    sh = 47808
+    t0 = u.t
+    z.zeile("K1\t%.3f\t%d\t1\tttys000\tS\t1" % (t0, sh))
+    z.zeile("K1\t%.3f\t%d\t1\tttys000\tB\t1\textern\t/tmp\twhile true; do date; sleep 1; done" % (t0 + 1, sh))
+    for k in range(200):
+        ts = t0 + 2 + k
+        z.es_exec(ts, 9000 + k, [sh], "date", "/bin/date", "Benutzer", "Terminal", 5000 + k)
+        z.takt(ts)
+    z.zeile("K1\t%.3f\t%d\t1\tttys000\tE\t1\t130" % (t0 + 205, sh))
+    z.takt(t0 + 260)
+    u.ende()
+    alle = u.alle()
+    ok = "meldet keine Befehle mehr" not in alle and "während Befehl 1 läuft" in alle
+    u.weg()
+    return ok, "langer Befehl ohne falschen HINWEIS"
+
+
+def fall_r25_lokal_conf(code):
+    """R25 (Mistral 4.1): agenten-lokal.conf ergänzt heikle Pfade; eine kaputte Datei stoppt den Daemon nicht.
+    Der Installer legt sie nur an, wenn sie fehlt."""
+    tmp = tempfile.mkdtemp(prefix="kiaudit-2c-r25-")
+    shutil.copy(os.path.join(code, "agenten.conf"), tmp)
+    home = "/Users/user"
+    with open(os.path.join(tmp, "agenten-lokal.conf"), "w") as f:
+        f.write('{"heikle_pfade": ["~/Privat/Admin/"]}')
+    k = M.Konfig(os.path.join(tmp, "agenten.conf"), home)
+    gut = k.ist_heikel(home + "/Privat/Admin/steuer.pdf") and k.ist_heikel(home + "/.ssh/id_ed25519")
+    with open(os.path.join(tmp, "agenten-lokal.conf"), "w") as f:
+        f.write('{"heikle_pfade": "kaputt"')
+    k2 = M.Konfig(os.path.join(tmp, "agenten.conf"), home)
+    kaputt = not k2.ist_heikel(home + "/Privat/Admin/steuer.pdf") and k2.ist_heikel(home + "/.ssh/x") \
+        and any(st == "WARNUNG" for st, _ in k2.lokal_meldungen)
+    shutil.rmtree(tmp, ignore_errors=True)
+    with open(os.path.join(code, "installieren.sh"), encoding="utf-8") as f:
+        inst = f.read()
+    installer = 'elif [[ ! -e $ZIEL/agenten-lokal.conf ]]; then' in inst
+    ok = gut and kaputt and installer
+    return ok, "lokal: %s, kaputt abgefangen: %s, Installer legt nur an: %s" % (gut, kaputt, installer)
+
+
+def fall_r26_installer_reihenfolge(code):
+    """R26 (B4, Mistral 4.2): Der Installer startet den Mitteilungsdienst vor dem Daemon."""
+    with open(os.path.join(code, "installieren.sh"), encoding="utf-8") as f:
+        inst = f.read()
+    a = inst.find('schritt "Mitteilungsdienst starten"')
+    b = inst.find('schritt "Daemon starten und prüfen"')
+    ok = 0 <= a < b
+    return ok, "Mitteilungsdienst vor dem Daemon" if ok else "Daemon vor dem Mitteilungsdienst"
+
+
+def fall_r27_puffer_schreibfehler(code):
+    """R27 (Mistral 2.2): Schreiben des Minutenpuffers scheitert einmal -> die Zeilen kommen beim nächsten Mal."""
+    u = Umgebung(code, "r27")
+    d = u.daemon()
+    vm = VM(54992)
+    u.exe[54992] = VM_EXE
+    ziel = u.home + "/Claude-Test/puffer.txt"
+    u.ev(vm, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ev(vm, "close", {"modified": True, "target": datei(ziel)})
+    echt = d.les._anhaengen
+
+    def kaputt(rel, text):
+        raise OSError(28, "No space left on device")
+    d.les._anhaengen = kaputt
+    try:
+        d.les.ausgeben()
+    except OSError:
+        pass
+    d.les._anhaengen = echt
+    u.ende()
+    ok = "puffer.txt" in u.lesen("agenten/claude-desktop/2026-11-16.log")
+    u.weg()
+    return ok, "Zeile nach Schreibfehler nachgeholt" if ok else "Zeile verloren"
+
+
+FAELLE += [("R21 Papierkorb", fall_r21_papierkorb), ("R22 plist Pipe", fall_r22_plist_pipe),
+           ("R23 CU heikler Pfad", fall_r23_cu_heikel), ("R24 zsh langer Befehl", fall_r24_zsh_langer_befehl),
+           ("R25 agenten-lokal.conf", fall_r25_lokal_conf), ("R26 Installer Reihenfolge", fall_r26_installer_reihenfolge),
+           ("R27 Puffer Schreibfehler", fall_r27_puffer_schreibfehler)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()

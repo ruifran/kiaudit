@@ -51,7 +51,7 @@ es2: 5
 2026-11-16 20:01:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 47, luecke_ereignisse 0 | 
 2026-11-16 20:01:00 | INFO | KIAudit | Daemon | Tagesbericht erstellt | claude-desktop: 4 Dateien, 1 Programm; 0 Warnungen | tagesbericht/2026-11-16.md
 2026-11-16 20:05:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
-2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-12, Nachspielen von es2.jsonl | 
+2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-13, Nachspielen von es2.jsonl | 
 2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Überwachung unterbrochen: 14 Min. nicht aktiv (Daemon gestoppt oder Mac aus) | seit 2026-11-16 20:05:01 | 
 2026-11-16 20:30:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 0, luecke_ereignisse 0 | 
 2026-11-16 20:36:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 

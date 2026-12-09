@@ -3,6 +3,37 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-13 (Dezember 2026)
+
+Gesamtprüfung von 2c-12 durch Gemini und Mistral (Auswertung in `docs/review-2026-12.md`). Nur Verbesserungen
+bestehender Funktionen.
+
+### Korrigiert
+- Verschiebt ein Agent Dateien in den Papierkorb (`~/.Trash`, `/Volumes/*/.Trashes`), steht im Protokoll
+  «in den Papierkorb», und das zählt für die Massenlöschung (Schwelle 50 statt 500) (Gemini 1.1).
+- Während Computer Use werden Schreibzugriffe einer App auf heikle Pfade auch ausserhalb des Home und in
+  `~/Library` (z.B. LaunchAgents) als «Computer Use?» markiert und kommen nach `WARNUNGEN.log`. Vorher stand das
+  nur einmal pro Tag als INFO «Benutzer», und auch heikle Pfade im Home kamen nicht in `WARNUNGEN.log`
+  (Gemini 2.2).
+- `plist_stand` öffnet plists wie `datei_stand` mit `O_NOFOLLOW` und `O_NONBLOCK` und prüft danach den Dateityp.
+  Eine zwischen `lstat` und `open` untergeschobene Pipe hätte das Inventar angehalten (Gemini 3.4).
+- zsh-Abgleich: Programme, die ein langer Befehl nach der Wartezeit startet, gelten als «gestartet (während
+  Befehl N läuft)» und nicht mehr als «ohne eingegebenen Befehl». Das gab den falschen HINWEIS «zsh-Hook meldet
+  keine Befehle mehr» (B3, Mistral 3.2). Höchstens `befehl_max_sekunden` (3600) nach der B-Zeile.
+- Der Minutenpuffer der lesbaren Protokolle wird erst nach dem Schreiben geleert. Bei einem Schreibfehler gingen
+  die Zeilen bisher verloren (Mistral 2.2).
+- Der Installer startet den Mitteilungsdienst vor dem Daemon. Sonst meldete die erste Inventaraufnahme bei jedem
+  Update «Mitteilungsdienst läuft nicht» (B4, Mistral 4.2).
+
+### Neu (Ersatz für bisheriges Verhalten)
+- `agenten-lokal.conf` neben `agenten.conf` für eigene heikle Pfade (`{"heikle_pfade": [...]}`). Der Installer
+  legt sie einmal leer an und überschreibt sie nie. Bisher ersetzte jedes Update die installierte `agenten.conf`,
+  eigene Pfade waren danach nicht mehr aktiv (Mistral 4.1). Ist die Datei kaputt, ein Symlink oder nicht
+  root-eigen, läuft der Daemon ohne sie und meldet eine WARNUNG.
+
+### Tests
+- Fälle R21–R27 in `tests/test_2c.py`, alle scheitern gegen 2c-12.
+
 ## 2c-12 (Dezember 2026)
 
 Prüfung von 2c-11 durch Gemini und Mistral.

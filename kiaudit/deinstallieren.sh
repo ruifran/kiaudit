@@ -5,7 +5,7 @@
 # Das Anhalten des Daemons steht als «Daemon beendet» im Protokoll und (ab Phase 4) auf dem NAS.
 #
 # Entfernt alles, was installieren.sh anlegt:
-#   /Library/Application Support/KIAudit/                Programme, agenten.conf (auch Sicherungen), Zustand
+#   /Library/Application Support/KIAudit/                Programme, agenten.conf (auch Sicherungen), agenten-lokal.conf, Zustand
 #   /Library/LaunchDaemons/ch.kiaudit.daemon.plist       von macOS vorgegebener Ort für Daemons
 #   /Library/LaunchAgents/ch.kiaudit.mitteilung.plist    von macOS vorgegebener Ort für Benutzerdienste
 #   ~/.zshrc: die Hook-Zeile (Sicherung daneben)
@@ -49,7 +49,7 @@ if [[ -f "$ZIEL/zustand.json" && -d "$LOGS/system" && ! -L $LOGS && ! -L $LOGS/s
   ok "letzter Hash gesichert: $SICHER"
 fi
 rm -rf "$ZIEL"
-ok "$ZIEL entfernt (Programme, agenten.conf)"
+ok "$ZIEL entfernt (Programme, agenten.conf, agenten-lokal.conf)"
 
 ZSHRC="$HOME_B/.zshrc"
 if [[ -f $ZSHRC ]] && grep -qF 'KIAudit/kiaudit.zsh' "$ZSHRC"; then
