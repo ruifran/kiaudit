@@ -49,9 +49,9 @@ es2: 5
 2026-11-16 18:00:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 1, baum 48, luecke_ereignisse 0 | 
 2026-11-16 19:00:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 1, baum 47, luecke_ereignisse 0 | 
 2026-11-16 20:01:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 47, luecke_ereignisse 0 | 
-2026-11-16 20:01:00 | INFO | KIAudit | Daemon | Tagesbericht erstellt | claude-desktop: 4 Dateien, 1 Programm; 0 Warnungen | tagesbericht/2026-11-16.md
+2026-11-16 20:01:00 | INFO | KIAudit | Daemon | Tagesbericht erstellt | claude-desktop: 3 Dateien, 1 Programm; 0 Warnungen | tagesbericht/2026-11-16.md
 2026-11-16 20:05:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
-2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-14, Nachspielen von es2.jsonl | 
+2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-15, Nachspielen von es2.jsonl | 
 2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Überwachung unterbrochen: 14 Min. nicht aktiv (Daemon gestoppt oder Mac aus) | seit 2026-11-16 20:05:01 | 
 2026-11-16 20:30:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 0, luecke_ereignisse 0 | 
 2026-11-16 20:36:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
@@ -100,12 +100,11 @@ Keine.
 |---|---|---|---|---|---|
 | ~/Library/LaunchAgents/ | com.beispiel.agent.plist | com.beispiel.agent | /Users/user/run.sh | 2026-11-16 19:00 |  |
 
-## Agenten-Konfiguration (15)
+## Agenten-Konfiguration (14)
 
 
 | Agent | Pfad | Inhalt | Grösse | zuletzt geändert | neueste Datei |
 |---|---|---|---|---|---|
-| github-copilot | /Applications/GitHub Copilot.app/ | fehlt |  |  |  |
 | claude-code | ~/.claude.json | mcpServers: dateien, web | 0.1 KB | 2026-11-16 19:00 |  |
 | claude-code | ~/.claude/ | 1 Dateien | 0.0 MB | 2026-11-16 12:00 | ~/.claude/settings.json |
 | claude-code | ~/.claude/settings.json | sha 8936f938ccc2 | 0.0 KB | 2026-11-16 12:00 |  |
@@ -131,14 +130,14 @@ Claude
 
 Zeitraum: 15.11.2026 20:00 bis 16.11.2026 20:00
 
-Kurz: claude-desktop: 4 Dateien, 1 Programm; 0 Warnungen
+Kurz: claude-desktop: 3 Dateien, 1 Programm; 0 Warnungen
 
 Überwachung: lückenlos
 
 ## Agenten
 
-**claude-desktop**: 5 Zeilen (0 WARNUNG, 1 HINWEIS)
-- Dateien: angelegt 2, geändert 1, gelöscht 1
+**claude-desktop**: 4 Zeilen (0 WARNUNG, 1 HINWEIS)
+- Dateien: angelegt 2, gelöscht 1
 - Programmstarts: 1
 - Computer Use: 1 Fenster
 - Einzelheiten: agenten/claude-desktop/

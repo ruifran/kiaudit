@@ -24,3 +24,6 @@ zusatz.json
 inventar.json
 stand.json
 befehle.tsv
+
+# Arbeitsordner externer Prüfungen (z.B. Antigravity), nie einchecken
+_pruefung/

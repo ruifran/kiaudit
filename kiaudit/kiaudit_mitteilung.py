@@ -149,9 +149,13 @@ class Melder(object):
         ordner = os.path.join(self.logs, "tagesbericht")
         try:
             namen = sorted(n for n in os.listdir(ordner) if n.endswith(".md"))
+        except FileNotFoundError:
+            namen = []
         except OSError:
             return
         if not namen:
+            # 2c-15 (Antigravity 4.7): noch kein Bericht vorhanden -> der erste wird gemeldet
+            self.st.setdefault("b", "")
             return
         neu = namen[-1]
         if "b" not in self.st:

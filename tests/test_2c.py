@@ -1141,6 +1141,247 @@ def fall_r28_gemini_desktop(code):
 FAELLE += [("R28 Gemini-App", fall_r28_gemini_desktop)]
 
 
+# ---------------------------------------------------------------------------
+# 2c-15: Prüfung durch Ausführen (Google Antigravity, Dezember 2026)
+# ---------------------------------------------------------------------------
+
+def _kette_ok(u):
+    alt = sys.argv
+    sys.argv = ["kiaudit_pruefen.py", "--roh", os.path.join(u.aus, "roh"), "--zustand",
+                os.path.join(u.aus, "zustand.json")]
+    puffer = io.StringIO()
+    ausgabe = sys.stdout
+    sys.stdout = puffer
+    try:
+        rc = PR.main()
+    finally:
+        sys.stdout = ausgabe
+        sys.argv = alt
+    return rc == 0
+
+
+def _loeschen(u, proc, ordner, n, dt=0.01, seq=True):
+    for k in range(n):
+        u.ev(proc, "unlink", {"target": datei(u.home + "/%s/d%03d.txt" % (ordner, k))}, seq=seq, dt=dt)
+
+
+def fall_r29_mitternacht(code):
+    """R29 (Antigravity 3.1, 4.1): Ein Eintrag mit Zeit vor Mitternacht kommt erst nach Mitternacht an (zsh-Befehl
+    über Mitternacht, Uhr zurück) -> die Hash-Kette bleibt intakt, die Vortagesdatei wird nicht wieder geöffnet."""
+    u = Umgebung(code, "r29")
+    u.t = 1794869990.0  # 2026-11-16 23:59:50 Zürich
+    d = u.daemon()
+    vm = VM(54993)
+    u.exe[54993] = VM_EXE
+    u.ev(vm, "create", {"destination_type": 0, "destination": {"existing_file": datei(u.home + "/a.txt")}}, dt=5)
+    u.ev(vm, "create", {"destination_type": 0, "destination": {"existing_file": datei(u.home + "/b.txt")}}, dt=10)
+    d.roh.schreibe({"e": "zsh", "cmd": "sleep 10", "t0": "vor Mitternacht"}, 1794869997.0)
+    u.ende()
+    with open(os.path.join(u.aus, "roh", "2026-11-17.jsonl"), encoding="utf-8") as f:
+        neu_zsh = "sleep 10" in f.read()
+    ok = _kette_ok(u) and neu_zsh
+    u.weg()
+    return ok, "Kette intakt, Eintrag in der Datei des neuen Tages" if ok else "Kette gebrochen"
+
+
+def fall_r30_nfd(code):
+    """R30 (Antigravity 3.2): Heikler Pfad mit Umlaut in agenten-lokal.conf (NFC), macOS meldet ihn zerlegt (NFD)
+    -> trotzdem WARNUNG."""
+    import unicodedata
+    u = Umgebung(code, "r30")
+    konf = os.path.join(u.tmp, "konf")
+    os.makedirs(konf)
+    shutil.copy(os.path.join(code, "agenten.conf"), konf)
+    with open(os.path.join(konf, "agenten-lokal.conf"), "w", encoding="utf-8") as f:
+        f.write(json.dumps({"heikle_pfade": [unicodedata.normalize("NFC", "~/Finanzen/Überweisungen/")]}))
+    u.konf = M.Konfig(os.path.join(konf, "agenten.conf"), u.home)
+    u.daemon()
+    vm = VM(54994)
+    u.exe[54994] = VM_EXE
+    ziel = unicodedata.normalize("NFD", u.home + "/Finanzen/Überweisungen/konto.pdf")
+    u.ev(vm, "create", {"destination_type": 0, "destination": {"existing_file": datei(ziel)}})
+    u.ende()
+    ok = "heikler Pfad" in u.lesen("WARNUNGEN.log")
+    u.weg()
+    return ok, "NFD-Pfad als heikel erkannt" if ok else "NFD-Pfad verpasst"
+
+
+def fall_r31_sammel_ohne_seq(code):
+    """R31 (Antigravity 4.2): Ein Ereignis ohne global_seq_num in einer Sammelgruppe blockiert die Ausgabe nicht."""
+    u = Umgebung(code, "r31")
+    u.daemon()
+    vm = VM(54995)
+    u.exe[54995] = VM_EXE
+    _loeschen(u, vm, "Claude-Test/viele", 24)
+    _loeschen(u, vm, "Claude-Test/viele/x", 0)
+    u.ev(vm, "unlink", {"target": datei(u.home + "/Claude-Test/viele/ohne.txt")}, seq=False)
+    u.ende()
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    ok = "Sammel: 25 Dateien" in a
+    u.weg()
+    return ok, "Sammelzeile geschrieben" if ok else "Agentenprotokoll blockiert"
+
+
+def fall_r32_tagesbericht_papierkorb(code):
+    """R32 (Antigravity 4.3): Der Tagesbericht zählt «in den Papierkorb» als gelöscht und «verknüpft» mit."""
+    u = Umgebung(code, "r32")
+    u.daemon()
+    vm = VM(54996)
+    u.exe[54996] = VM_EXE
+    for k in range(3):
+        u.ev(vm, "rename", {"source": datei(u.home + "/Claude-Test/p%d.txt" % k), "destination_type": 0,
+                            "destination": {"existing_file": datei(u.home + "/.Trash/p%d.txt" % k)}}, dt=30)
+    u.ev(vm, "link", {"source": datei(u.home + "/Claude-Test/q.txt"), "target_dir": datei(u.home + "/Claude-Test"),
+                      "target_filename": "q2.txt"}, dt=30)
+    u.ende()
+    _, _, kurz = Z.tagesbericht(u.aus, u.t - 86400, u.t + 3600)
+    ok = "claude-desktop: 4 Dateien" in kurz
+    u.weg()
+    return ok, kurz
+
+
+def fall_r33_minutenwechsel(code):
+    """R33 (Antigravity 2.1, 4.4): Das erste Ereignis einer neuen Minute gehört zur neuen Minute: 20 Löschungen
+    ergeben eine Sammelzeile, nicht eine Einzelzeile plus 19."""
+    u = Umgebung(code, "r33")
+    u.t += 50
+    u.daemon()
+    vm = VM(54997)
+    u.exe[54997] = VM_EXE
+    u.ev(vm, "close", {"modified": True, "target": datei(u.home + "/Claude-Test/vorher.txt")})
+    u.t += 15  # nächste Minute
+    _loeschen(u, vm, "Claude-Test/batch", 20)
+    u.ende()
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    ok = "Sammel: 20 Dateien" in a and a.count("\n") == 2
+    u.weg()
+    return ok, "%d Zeilen" % a.count("\n")
+
+
+def fall_r34_cu_helfer_weg(code):
+    """R34 (Antigravity 4.5): exit des CU-Helfers verpasst -> das Fenster schliesst nach der 10-Minuten-Prüfung."""
+    u = Umgebung(code, "r34")
+    d = u.daemon()
+    d.cu_laeufer[7777] = "claude-desktop"
+    d.cu_aktivieren(u.t, "claude-desktop", "Test", offen=True)
+    d.cu_aufraeumen(u.t + 600, lambda pid: False)
+    d.takt(u.t + 900)
+    ok = "claude-desktop" not in d.cu_bis and not d.cu_laeufer
+    u.weg()
+    return ok, "Fenster geschlossen" if ok else "Fenster bleibt offen"
+
+
+def fall_r35_masse_gleitend(code):
+    """R35 (Antigravity 4.6): 49 Löschungen vor und 49 nach dem Minutenwechsel -> WARNUNG; 50 gelöschte Temp-Dateien
+    -> keine WARNUNG."""
+    u = Umgebung(code, "r35")
+    u.t += 55
+    u.daemon()
+    vm = VM(54998)
+    u.exe[54998] = VM_EXE
+    _loeschen(u, vm, "Claude-Test/a", 49, dt=0.05)
+    u.t += 5
+    _loeschen(u, vm, "Claude-Test/b", 49, dt=0.05)
+    u.ende()
+    gleitend = "Massenlöschung" in u.lesen("WARNUNGEN.log")
+    u.weg()
+    u = Umgebung(code, "r35b")
+    u.daemon()
+    u.exe[54998] = VM_EXE
+    for k in range(60):
+        u.ev(vm, "unlink", {"target": datei(u.home + "/Claude-Test/x%02d.tmp" % k)})
+    u.ende()
+    tmp = "Massenlöschung" not in u.lesen("WARNUNGEN.log")
+    u.weg()
+    return gleitend and tmp, "gleitend: %s, Temp-Dateien ohne Warnung: %s" % (gleitend, tmp)
+
+
+def fall_r36_erster_bericht(code):
+    """R36 (Antigravity 4.7): Der allererste Tagesbericht nach der Installation wird gemeldet."""
+    tmp = tempfile.mkdtemp(prefix="kiaudit-2c-r36-")
+    logs = os.path.join(tmp, "logs")
+    os.makedirs(os.path.join(logs, "tagesbericht"))
+    a = types.SimpleNamespace(logs=logs, konfig=os.path.join(code, "agenten.conf"),
+                              stand=os.path.join(tmp, "stand.json"), trocken=True)
+    ausgabe = sys.stdout
+    sys.stdout = io.StringIO()
+    try:
+        m = MI.Melder(a)
+        m.bericht(time.time())
+        with open(os.path.join(logs, "tagesbericht", "2026-12-09.md"), "w", encoding="utf-8") as f:
+            f.write("Kurz: claude-desktop: 3 Dateien\n")
+        m.bericht(time.time())
+    finally:
+        sys.stdout = ausgabe
+    shutil.rmtree(tmp, ignore_errors=True)
+    ok = any(t.startswith("Tagesbericht") for t, _ in m.gesendet)
+    return ok, "erster Bericht gemeldet" if ok else "erster Bericht still übergangen"
+
+
+def fall_r37_falsche_typen(code):
+    """R37 (Antigravity 3.3): Gültiges JSON mit falschen Typen (null, Liste, Ziel fehlt) -> keine Ausnahme,
+    als «kaputt» gezählt."""
+    u = Umgebung(code, "r37")
+    d = u.daemon()
+    vm = VM(54999)
+    u.exe[54999] = VM_EXE
+    for z in (b"null", b"[]", b'{"event":["close"]}', b'{"event":{"close":{}},"process":"x"}'):
+        d.verarbeite(z)
+    u.ev(vm, "rename", {"source": datei(u.home + "/a.txt"), "destination": {"existing_file": None}})
+    u.ev(vm, "create", {"destination_type": 0, "destination": {"existing_file": datei(u.home + "/danach.txt")}})
+    u.ende()
+    ok = d.statistik["kaputt"] >= 4 and "danach.txt" in u.lesen("agenten/claude-desktop/2026-11-16.log")
+    u.weg()
+    return ok, "%d Zeilen als kaputt gezählt, Verarbeitung läuft weiter" % d.statistik["kaputt"]
+
+
+def fall_r38_steuerzeichen(code):
+    """R38 (Antigravity 3.4): Steuerzeichen im Dateinamen (ESC, Nullbyte, U+2028) erscheinen sichtbar maskiert."""
+    u = Umgebung(code, "r38")
+    u.daemon()
+    vm = VM(55000)
+    u.exe[55000] = VM_EXE
+    for name in ("rot\x1b[31m.txt", "null\x00.txt", "ls\u2028x.txt"):
+        u.ev(vm, "create", {"destination_type": 0, "destination": {"existing_file": datei(u.home + "/" + name)}})
+    u.ende()
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    ok = "\\x1b[31m" in a and "\\x00" in a and "\\u2028" in a and not any(c in a for c in "\x1b\x00\u2028")
+    u.weg()
+    return ok, "maskiert" if ok else "roh im Protokoll"
+
+
+def fall_r39_antigravity_eigenbetrieb(code):
+    """R39 (2c-15, Probebetrieb): agy (Antigravity in der Gemini-App) schreibt Logs unter ~/.gemini/antigravity/
+    -> keine WARNUNG; ~/.gemini/settings.json bleibt heikel."""
+    u = Umgebung(code, "r39")
+    u.daemon()
+    app = "/Applications/Gemini.app/Contents/"
+    gm = P(6200, 1, app + "MacOS/Gemini", "com.google.GeminiMacOS", "EQHXZ8M8AV")
+    agy = P(6201, 6200, app + "Helpers/agy", "agy", "EQHXZ8M8AV", rp=6200)
+    u.exe[6200] = gm["executable"]["path"]
+    u.ev(gm, "fork", {"child": agy})
+    u.ev(agy, "exec", {"target": agy, "args": ["agy"]})
+    for rel in ("brain/1800/.system_generated/logs/transcript.jsonl", "log/cli-20261209.log",
+                "conversation_summaries.db", "agyhub_summaries_proto.pb.fbeb.tmp"):
+        u.ev(agy, "close", {"modified": True, "target": datei(u.home + "/.gemini/antigravity/" + rel)}, dt=61)
+    rausch = u.lesen("WARNUNGEN.log")
+    u.ev(agy, "close", {"modified": True, "target": datei(u.home + "/.gemini/settings.json")}, dt=61)
+    u.ende()
+    w = u.lesen("WARNUNGEN.log")
+    ok = "antigravity" not in rausch and "settings.json" in w
+    u.weg()
+    return ok, "Eigenbetrieb still, settings.json gewarnt" if ok else "w=%r" % w[:200]
+
+
+FAELLE += [("R29 Mitternacht", fall_r29_mitternacht), ("R30 Umlaute NFD", fall_r30_nfd),
+           ("R31 Sammel ohne seq", fall_r31_sammel_ohne_seq),
+           ("R32 Bericht Papierkorb", fall_r32_tagesbericht_papierkorb),
+           ("R33 Minutenwechsel", fall_r33_minutenwechsel), ("R34 CU-Helfer weg", fall_r34_cu_helfer_weg),
+           ("R35 Masse gleitend", fall_r35_masse_gleitend), ("R36 erster Bericht", fall_r36_erster_bericht),
+           ("R37 falsche Typen", fall_r37_falsche_typen), ("R38 Steuerzeichen", fall_r38_steuerzeichen),
+           ("R39 Antigravity", fall_r39_antigravity_eigenbetrieb)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()

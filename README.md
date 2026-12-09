@@ -29,8 +29,8 @@ Code, comments and log output are in German. The documentation in `docs/` is in 
 | Terminal | Every typed command (zsh hook), matched against the program starts seen by Endpoint Security. Mismatches are flagged. |
 | Background | Every 15 minutes: detached processes, agent processes (e.g. MCP servers), listening ports, LaunchAgents/Daemons, agent configuration. Changes go to a history log. |
 | Sensitive paths | Writes to shell startup files, `~/.ssh`, `~/.aws`, LaunchAgents, `/opt/homebrew/` and similar. |
-| Computer use | While Claude's computer-use helper runs, actions of GUI apps are marked as "user or agent via computer use". |
-| Warnings | Mass changes or deletions, writes to sensitive paths, gaps in the event stream, an agent registering a background item, a possibly new AI agent, KIAudit being switched off. |
+| Computer use | While Claude's computer-use helper runs, actions of GUI apps are marked as `Benutzer/<agent>?` (source «Computer Use?»), i.e. user or agent via computer use. |
+| Warnings | Mass changes or deletions (per agent within 60 seconds), writes to sensitive paths, gaps in the event stream, an agent registering a background item, KIAudit being switched off. A possibly new AI agent is a HINWEIS (notice) in the system log, not a WARNUNG. |
 
 Every log line has the same format:
 
@@ -83,8 +83,8 @@ KIAudit runs as root. Install it only from a folder that no AI agent can write t
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-14:
-   `2ab4a26825dab237a2da97c3d90b9ff8ec63f5440f5c32816fca262858591692`
+   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-15:
+   `6267e7bb4a174c59134576a0211ebd0005c14df9277f082369840a4e6c9bf5d1`
    Compare it with a second source outside this repository (for example the value you noted when you
    reviewed this version). A checksum stored only next to the code protects against transfer errors, not against
    someone who can change the repository.
@@ -120,8 +120,9 @@ bash tests/alle_tests.sh
 - Three real `eslogger` recordings, reduced and anonymised (`tests/aufnahmen/`), are replayed and compared with
   reference output (`tests/erwartet/`). The reduced recordings produce exactly the same logs as the originals.
 - Synthetic core cases, the 2b features (zsh matching, inventory, daily report, retention), and one case per audit
-  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus 23 cases from
-  the external reviews in versions 2c-2 to 2c-6 ([docs/review-2026-12.md](docs/review-2026-12.md)).
+  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus 46 cases from
+  the external reviews and operation in versions 2c-2 to 2c-15 ([docs/review-2026-12.md](docs/review-2026-12.md)).
+  Each case fails against the version before its fix.
 - A synthetic load test (`tests/lasttest.py`) checks throughput and that the process tree stays bounded. It does
   not replace a trial run on a real Mac.
 
@@ -135,7 +136,7 @@ The installer and the starter binary can only be tested on a real Mac.
 - CLI agents are recognised by program path and arguments, optionally by code signature. A renamed binary without
   a matching signature counts as "user". Profiles may need updates when an agent changes its helpers or paths.
 - Programs that an agent starts through launchd instead of as a child (`open`, `launchctl submit`) appear as
-  "user". Not yet measured.
+  "user". Measured in December 2026: no field points to the caller ([docs/messungen.md](docs/messungen.md)).
 - Any process running as the user can read the logs (admin group) and tamper with the zsh hook. That can distort
   the matching of typed commands, not the program starts recorded by Endpoint Security.
 - Under heavy load the Python analysis may fall behind; Endpoint Security then drops events. Gaps are reported,

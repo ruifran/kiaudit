@@ -477,8 +477,6 @@ class Inventar(object):
                     frueher.update(self.vorher.get(b2, {}))
                 for schl, e in stand[bereich].items():
                     f = frueher.get(schl)
-                    if f is None and bereich != "ports":
-                        continue
                     if f is None:
                         continue
                     if not e.get("agent") and f.get("agent"):
@@ -967,7 +965,15 @@ def _zeilen_lesen(pfad, von, bis):
 
 SAMMEL_RE = re.compile(r"^Sammel: (\d+) Dateien \((.*)\)$")
 SAMMEL_X_RE = re.compile(r"^Sammel: (\d+)× gestartet$")
-DATEI_AKTIONEN = ("angelegt", "geändert", "gelöscht", "umbenannt", "heruntergeladen", "überschrieben", "kopiert")
+DATEI_AKTIONEN = ("angelegt", "geändert", "gelöscht", "umbenannt", "heruntergeladen", "überschrieben", "kopiert",
+                  "verknüpft")
+
+
+def _datei_wort(aktion):
+    """Erstes Wort einer Dateiaktion. 2c-15 (Antigravity 4.3): «in den Papierkorb» zählt als gelöscht."""
+    if aktion.startswith("in den Papierkorb"):
+        return "gelöscht"
+    return aktion.split(" ")[0].split(",")[0]
 
 
 LUECKE_RE = re.compile(r"Lücke im ES-Strom: (\d+) Ereignisse")
@@ -1035,7 +1041,7 @@ def tagesbericht(logs, von, bis):
                 if m:
                     for teil in m.group(2).split(", "):
                         a, _, n = teil.rpartition(" ")
-                        w = a.split(",")[0].split(" ")[0]
+                        w = _datei_wort(a)
                         if w in DATEI_AKTIONEN and n.isdigit():
                             z[w] += int(n)
                 elif mx:
@@ -1049,7 +1055,7 @@ def tagesbericht(logs, von, bis):
                 elif "registriert" in aktion:
                     z["hintergrund"] += 1
                 else:
-                    w = aktion.split(" ")[0].rstrip(",")
+                    w = _datei_wort(aktion)
                     if w in DATEI_AKTIONEN:
                         z[w] += 1
                         if "dann gelöscht" in aktion:

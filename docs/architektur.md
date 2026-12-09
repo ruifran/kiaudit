@@ -1,6 +1,6 @@
 # Architecture
 
-Status: version 2c-14. Short summary in the [README](../README.md).
+Status: version 2c-15. Short summary in the [README](../README.md).
 
 Code, comments and log output are in German. German terms that appear in logs or in `agenten.conf` are quoted
 verbatim, with a translation in parentheses where it helps. The log levels are `INFO`, `HINWEIS` (notice) and
@@ -63,7 +63,8 @@ Disk Access would have to be granted again.
 5. Attribution per event, in this order:
    1. the process itself matches an agent profile (a recognised CLI agent takes precedence over a desktop app, 2c-4),
    2. the *responsible process* matches (this is how Claude's Linux VM is recognised),
-   3. an ancestor in the process tree is an agent (CLI agent or desktop app, source «Kindprozess» (child process)),
+   3. an ancestor in the process tree is an agent (source `CLI` for a CLI agent, «Kindprozess» (child process) for a
+      desktop app),
    4. otherwise «Benutzer» (user) (source «Terminal» if the responsible process is a terminal app).
 6. Kept are: everything from agents; program starts under a terminal; writes by the user to sensitive paths;
    deleting or renaming files that an agent wrote; background items; TCC changes; access by other processes to
@@ -78,7 +79,7 @@ Classes:
 - **desktop**: desktop app, recognised by signing_id or app path. Several write paths possible. The team_id no
   longer counts since 2c-4 (the field `team_ids` remains in the profile as information): Anthropic signs Claude
   Desktop and Claude Code with the same team ID `Q6L2SF6YDW`. Claude Code has the signing ID
-  `com.anthropic.claude-code` (according to feedback, not yet measured locally) and its own pattern in the profile
+  `com.anthropic.claude-code` (measured on 9 December 2026, see `messungen.md`) and its own pattern in the profile
   `claude-code`.
 - **cli**: CLI agent, recognised by exec patterns (program and arguments, e.g. `node …/@google/gemini-cli`).
   The agent label is inherited by all children in the process tree. A pattern can contain `programm_regex`,
@@ -100,6 +101,11 @@ Per profile:
 
 - `eigenbetrieb_pfade` (the app's own housekeeping): caches, settings, logs of the app. Only counted (one summary
   line per minute in the raw log), not logged individually.
+  Housekeeping never hides a write to a sensitive path, with one exception:
+- `eigenbetrieb_heikel` (2c-15): housekeeping of this agent under a sensitive path, e.g. the logs, conversation
+  data and summaries that Antigravity (`agy`) keeps under `~/.gemini/antigravity/`. Measured in the trial run:
+  without this list one WARNUNG per minute. Settings such as `~/.gemini/settings.json` stay sensitive, and the
+  exception applies only to this agent.
 - `beobachten_pfade` (paths to watch, 2c, H3): paths inside the housekeeping area that are still reported as
   HINWEIS, e.g. `claude_desktop_config.json` (MCP servers) and `Claude Extensions/`.
 - `konfig`: configuration files and folders for the inventory. For JSON with `json_schluessel` only these keys
@@ -196,7 +202,8 @@ Real protection only comes from a copy outside the Mac (e.g. syslog to a NAS, no
   startup, parent folder owned by root and not writable by group or others. Otherwise WARNUNG, once a day. The
   installer aborts in the same case. On macOS `/Library/Logs` is `root:wheel 755`.
 - 100 events in a row without `global_seq_num` → WARNUNG «Lückenprüfung ausgesetzt» (gap check suspended, 2c, M6).
-- Mass change ≥ 500 per minute, mass deletion ≥ 50 per minute and agent → WARNUNG.
+- Mass change ≥ 500, mass deletion ≥ 50 within 60 seconds per agent (sliding window since 2c-15; moving to the
+  Trash counts as deletion, deleting temporary files of atomic writes does not) → WARNUNG.
 - An agent writes to a sensitive path → WARNUNG (one per agent, area and minute, 2c) or registers a background
   item → WARNUNG.
 - `launchctl bootout/unload/disable/remove/kill/stop` with «kiaudit» in the command → WARNUNG (2c, M1).
@@ -225,7 +232,7 @@ system log:
 | `versionswechsel` | events with a different `pidversion` without `fork`/`exec` (2c-3) |
 | `prozess_ersetzt` | of these, treated as a different process because the program or parent process also differ (2c-4) |
 | `rss_max_mb`, `cpu_s` | peak memory and CPU time used by the daemon (live only) |
-| `warteschlange` | lines waiting for processing (live only, at most 20,000) |
+| `warteschlange` | blocks of eslogger output waiting for processing (live only, at most 2000) |
 
 This makes it possible to check during the trial run whether memory and load stay stable and whether gaps coincide
 with load peaks. `tests/lasttest.py` checks throughput and the size of the process tree with an artificial stream.

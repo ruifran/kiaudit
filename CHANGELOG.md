@@ -3,6 +3,45 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-15 (Dezember 2026)
+
+Prüfung von 2c-14 durch Ausführen (Google Antigravity) und ein Befund aus dem Probebetrieb. Auswertung in
+`docs/review-2026-12.md`. Nur Verbesserungen bestehender Funktionen.
+
+### Korrigiert
+- Hash-Kette: Ein Eintrag mit Zeit vor Mitternacht, der erst nach Mitternacht ankommt (zsh-Befehl über Mitternacht,
+  Uhr zurückgestellt), öffnete die Rohdatei des Vortags wieder und brach die Kette. Er kommt jetzt in die aktuelle
+  Datei und behält seine Zeit (Antigravity 3.1, 4.1).
+- Heikle Pfade mit Umlauten: Vergleich in NFC; macOS meldet Pfade oft zerlegt (NFD) (Antigravity 3.2).
+- Ein Ereignis ohne `global_seq_num` in einer Sammelgruppe blockierte die Agentenprotokolle dauerhaft
+  (Antigravity 4.2).
+- Das erste Ereignis einer neuen Minute wurde mit der alten Minute ausgegeben und spaltete Sammelzeilen
+  (Antigravity 2.1, 4.4).
+- Massenänderung und Massenlöschung in einem gleitenden Fenster von 60 s statt pro Kalenderminute; gelöschte
+  Temp-Dateien (atomares Schreiben) zählen nicht mehr (Antigravity 4.6).
+- Computer Use: Ging das `exit` des Helfers verloren, blieb das Fenster für immer offen. Jetzt alle 10 Minuten
+  geprüft (Antigravity 4.5).
+- Tagesbericht zählt «in den Papierkorb» als gelöscht und «verknüpft» mit (Antigravity 4.3).
+- Mitteilungsdienst meldet auch den allerersten Tagesbericht (Antigravity 4.7).
+- Gültiges JSON mit falschen Typen zählt als kaputte Zeile statt eine Ausnahme auszulösen; das Nachspielen
+  überspringt kaputte Zeilen am Anfang (Antigravity 3.3).
+- Steuerzeichen in Dateinamen (ESC, Nullbyte, U+2028) erscheinen in den lesbaren Protokollen maskiert
+  (Antigravity 3.4).
+- Probebetrieb: Antigravity (`agy` in der Gemini-App) schrieb jede Minute eine WARNUNG «heikler Pfad» für seine
+  Logs und Gesprächsdaten unter `~/.gemini/antigravity/`. Neues Profilfeld `eigenbetrieb_heikel`: Eigenbetrieb
+  unter einem heiklen Pfad, nur für diesen Agenten. Einstellungen unter `~/.gemini/` bleiben heikel.
+- Toter Code entfernt, irreführende Kommentare in `agenten.conf` korrigiert (Antigravity 4.8).
+
+### Tests
+- `tests/test_2b.sh` läuft jetzt auch auf einem echten Mac (eigene Konfiguration nur mit Pfaden im Test-Home)
+  (Antigravity 1.1).
+- Fälle R29–R39 in `tests/test_2c.py`, alle scheitern gegen 2c-14. Referenzausgaben neu geschrieben (Version,
+  Minutenwechsel in `test_2b`).
+
+### Doku
+- README, LIESMICH, `docs/architektur.md`: Fallzahlen, Stufe von «möglicher neuer Agent», Bezeichnung bei Computer
+  Use, Messung des Starts über launchd, Warteschlange, Quelle `CLI` (Antigravity 5.1–5.3).
+
 ## 2c-14 (Dezember 2026)
 
 ### Neu

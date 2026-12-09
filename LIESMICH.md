@@ -26,8 +26,8 @@ die Standardbibliothek von Python 3.9 aus macOS und baut nie eine Netzwerkverbin
 | Terminal | Jeder eingegebene Befehl (zsh-Hook), abgeglichen mit den Programmstarts aus Endpoint Security. Abweichungen werden markiert. |
 | Hintergrund | Alle 15 Minuten: abgekoppelte Prozesse, Agenten-Prozesse (z.B. MCP-Server), lauschende Ports, LaunchAgents/-Daemons, Agenten-Konfiguration. Änderungen kommen in einen Verlauf. |
 | Heikle Pfade | Schreibzugriffe auf Shell-Startdateien, `~/.ssh`, `~/.aws`, LaunchAgents, `/opt/homebrew/` und ähnliches. |
-| Computer Use | Solange Claudes Computer-Use-Helfer läuft, werden Aktionen von Apps als «Benutzer oder Agent via Computer Use» markiert. |
-| Warnungen | Massenänderungen und -löschungen, heikle Pfade, Lücken im Ereignisstrom, Hintergrundobjekte von Agenten, möglicher neuer KI-Agent, Abschalten von KIAudit. |
+| Computer Use | Solange Claudes Computer-Use-Helfer läuft, werden Aktionen von Apps als `Benutzer/<agent>?` (Quelle «Computer Use?») markiert, also «du oder Agent via Computer Use». |
+| Warnungen | Massenänderungen und -löschungen (je Agent in 60 Sekunden), heikle Pfade, Lücken im Ereignisstrom, Hintergrundobjekte von Agenten, Abschalten von KIAudit. Ein möglicher neuer KI-Agent ist ein HINWEIS im Systemprotokoll, keine WARNUNG. |
 
 Zeilenformat in allen Protokollen:
 
@@ -83,8 +83,8 @@ Dateien vorher.
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-14:
-   `2ab4a26825dab237a2da97c3d90b9ff8ec63f5440f5c32816fca262858591692`
+   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-15:
+   `6267e7bb4a174c59134576a0211ebd0005c14df9277f082369840a4e6c9bf5d1`
    Mit einer zweiten Quelle ausserhalb dieses Repos vergleichen (z.B. dem Wert, den du beim Durchsehen dieser
    Version notiert hast). Eine Prüfsumme, die nur neben dem Code steht, schützt vor Übertragungsfehlern, nicht vor
    jemandem, der das Repo ändern kann.
@@ -122,8 +122,9 @@ bash tests/alle_tests.sh
   Referenzausgaben (`tests/erwartet/`) verglichen. Die gekürzten Aufnahmen liefern genau dieselben Protokolle wie
   die Originale.
 - Künstliche Kernfälle, die Teile aus 2b (zsh-Abgleich, Inventar, Tagesbericht, Aufbewahrung) und ein Fall pro
-  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu 23 Fälle
-  aus den externen Reviews in den Versionen 2c-2 bis 2c-6 ([docs/review-2026-12.md](docs/review-2026-12.md)).
+  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu 46 Fälle
+  aus den externen Reviews und dem Betrieb in den Versionen 2c-2 bis 2c-15
+  ([docs/review-2026-12.md](docs/review-2026-12.md)). Jeder Fall scheitert gegen die Version vor seiner Korrektur.
 - Ein synthetischer Lasttest (`tests/lasttest.py`) prüft Durchsatz und dass der Prozessbaum begrenzt bleibt. Er
   ersetzt keinen Probebetrieb auf einem echten Mac.
 
@@ -138,7 +139,7 @@ Installer und Startprogramm lassen sich nur auf einem echten Mac prüfen.
   Programm ohne passende Signatur gilt als «Benutzer». Ändert ein Agent seine Helfer oder Pfade, kann ein Profil
   veralten.
 - Programme, die ein Agent über launchd statt als Kind startet (`open`, `launchctl submit`), erscheinen als
-  «Benutzer». Noch nicht gemessen.
+  «Benutzer». Gemessen im Dezember 2026: kein Feld zeigt auf den Aufrufer ([docs/messungen.md](docs/messungen.md)).
 - Jeder Prozess mit Benutzerrechten kann die Protokolle lesen (Gruppe admin) und den zsh-Hook fälschen. Das kann
   den Abgleich der getippten Befehle verfälschen, nicht die Programmstarts aus Endpoint Security.
 - Bei hoher Last kann die Auswertung in Python nicht nachkommen; Endpoint Security verwirft dann Ereignisse. Lücken
