@@ -222,8 +222,20 @@ if [[ -f $ZIEL/agenten.conf ]] && ! cmp -s "$QUELLE/agenten.conf" "$ZIEL/agenten
   ALT="$ZIEL/agenten.conf.alt-$(date +%Y%m%d-%H%M%S)"
   cp -p "$ZIEL/agenten.conf" "$ALT"
   achtung "bisherige agenten.conf gesichert: $ALT"
+  echo "    Eigene Änderungen daraus gehören in agenten-lokal.conf (heikle Pfade), sonst gehen sie beim Update verloren."
 fi
 install -o root -g wheel -m 0644 "$QUELLE/agenten.conf" "$ZIEL/agenten.conf"
+# 2c-13 (Mistral 4.1): eigene Ergänzungen (z.B. private heikle Pfade) gehören in agenten-lokal.conf.
+# Sie wird nur angelegt, wenn sie fehlt, und nie überschrieben.
+if [[ -L $ZIEL/agenten-lokal.conf ]]; then
+  achtung "agenten-lokal.conf ist ein Symlink und wird vom Daemon nicht verwendet"
+elif [[ ! -e $ZIEL/agenten-lokal.conf ]]; then
+  printf '{\n  "heikle_pfade": []\n}\n' > "$ZIEL/agenten-lokal.conf"
+  chown root:wheel "$ZIEL/agenten-lokal.conf"; chmod 0644 "$ZIEL/agenten-lokal.conf"
+  ok "agenten-lokal.conf angelegt (leer, für eigene heikle Pfade)"
+else
+  ok "agenten-lokal.conf bleibt unverändert"
+fi
 install -o root -g wheel -m 0644 "$QUELLE/ch.kiaudit.daemon.plist" "$D_PLIST"
 install -o root -g wheel -m 0644 "$QUELLE/ch.kiaudit.mitteilung.plist" "$A_PLIST"
 ok "kopiert"
@@ -273,6 +285,19 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+schritt "Mitteilungsdienst starten" \
+  "ch.kiaudit.mitteilung läuft als $BENUTZER und meldet WARNUNGEN, den Tagesbericht und einen" \
+  "stehengebliebenen Daemon. Danach kommt eine Test-Mitteilung." \
+  "Er startet vor dem Daemon: sonst meldet die erste Inventaraufnahme «Mitteilungsdienst läuft nicht» (B4)."
+# 2c-13 (B4, Mistral 4.2): vor dem Daemon starten
+launchctl bootstrap "gui/$UID_B" "$A_PLIST" && ok "gestartet" || achtung "bootstrap meldete einen Fehler (läuft er schon?)"
+if [[ -n $TN ]]; then
+  launchctl asuser "$UID_B" sudo -u "$BENUTZER" "$TN" -title KIAudit -subtitle "Installation" \
+    -message "Mitteilungen funktionieren." -group kiaudit-test >/dev/null 2>&1 || true
+  echo "  Ist die Test-Mitteilung erschienen? (Sonst: Systemeinstellungen → Mitteilungen → terminal-notifier)"
+fi
+
+# ---------------------------------------------------------------------------
 schritt "Daemon starten und prüfen" \
   "launchctl bootstrap startet ch.kiaudit.daemon (läuft ab jetzt bei jedem Systemstart)." \
   "Danach 20 s warten und prüfen: läuft der Daemon, läuft eslogger, steht «Daemon gestartet» im Protokoll."
@@ -304,17 +329,6 @@ if [[ $FEHLER == 1 ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-schritt "Mitteilungsdienst starten" \
-  "ch.kiaudit.mitteilung läuft als $BENUTZER und meldet WARNUNGEN, den Tagesbericht und einen" \
-  "stehengebliebenen Daemon. Danach kommt eine Test-Mitteilung."
-launchctl bootstrap "gui/$UID_B" "$A_PLIST" && ok "gestartet" || achtung "bootstrap meldete einen Fehler (läuft er schon?)"
-if [[ -n $TN ]]; then
-  launchctl asuser "$UID_B" sudo -u "$BENUTZER" "$TN" -title KIAudit -subtitle "Installation" \
-    -message "Mitteilungen funktionieren." -group kiaudit-test >/dev/null 2>&1 || true
-  echo "  Ist die Test-Mitteilung erschienen? (Sonst: Systemeinstellungen → Mitteilungen → terminal-notifier)"
-fi
-
-# ---------------------------------------------------------------------------
 schritt "Abschluss: Hash-Kette prüfen" "kiaudit_pruefen.py liest das Rohprotokoll und prüft die Kette."
 /usr/bin/python3 -I -B "$BIN/kiaudit_pruefen.py" || true
 
@@ -324,7 +338,8 @@ cat <<T
   Warnungen:       $LOGS/WARNUNGEN.log
   Inventar:        $LOGS/hintergrund/AKTUELL.md  (erste Aufnahme ca. 30 s nach dem Start)
   Tagesbericht:    $LOGS/tagesbericht/  (20:00, nur an Tagen mit Agenten-Aktivität)
-  Daemon neu laden nach Änderung an agenten.conf:
+  Eigene heikle Pfade: sudo nano "$ZIEL/agenten-lokal.conf"  (bleibt bei Updates erhalten)
+  Daemon neu laden nach Änderung an agenten.conf oder agenten-lokal.conf:
                    sudo launchctl kickstart -k system/$D_LABEL
   Entfernen:       sudo bash deinstallieren.sh
   Neues Terminal-Fenster öffnen, damit der zsh-Hook aktiv wird.

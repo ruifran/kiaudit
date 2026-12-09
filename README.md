@@ -14,7 +14,7 @@ It is built on Apple's Endpoint Security framework via `/usr/bin/eslogger`, runs
 only the Python 3.9 standard library that ships with macOS, and never opens a network connection.
 
 > **Status: experimental.** KIAudit has been tested by replaying real `eslogger` recordings and synthetic events
-> (see [Tests](#tests)). It has **not yet been run continuously** on a real Mac. Expect rough edges. Read the code
+> (see [Tests](#tests)). It has been running on one real Mac since December 2026 (trial run). Expect rough edges. Read the code
 > before you install anything that runs as root.
 
 Code, comments and log output are in German. The documentation in `docs/` is in English; a German overview is in
@@ -83,8 +83,8 @@ KIAudit runs as root. Install it only from a folder that no AI agent can write t
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-12:
-   `e0e3f809a1f8c781b86ea217075d8d6fb709a59e7d2ff5254166af465878238f`
+   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-13:
+   `ae366d7b367529e3848636df6750c4d1123e7cb00f80d940bcd9d841784c78a8`
    Compare it with a second source outside this repository (for example the value you noted when you
    reviewed this version). A checksum stored only next to the code protects against transfer errors, not against
    someone who can change the repository.
@@ -98,6 +98,14 @@ KIAudit runs as root. Install it only from a folder that no AI agent can write t
    sudo bash installieren.sh --pruefsumme <value from step 2>
    ```
 5. Grant Full Disk Access to `kiaudit-starter` when the installer asks (System Settings → Privacy & Security).
+
+Own sensitive paths (for example a private folder) go into `/Library/Application Support/KIAudit/agenten-lokal.conf`
+(`{"heikle_pfade": ["~/Folder/"]}`). The installer creates it empty once and never overwrites it; updates replace
+only `agenten.conf`. Reload the daemon afterwards with `sudo launchctl kickstart -k system/ch.kiaudit.daemon`.
+
+After every macOS update, run a short function test: let an agent create a file in a shared folder and check that
+it appears in `agenten/<name>/`. eslogger has no guaranteed output format; renamed fields would stop the analysis
+silently (only a missing `global_seq_num` is detected).
 
 Uninstall with `sudo bash deinstallieren.sh`. It asks whether to keep the logs.
 
@@ -135,6 +143,12 @@ The installer and the starter binary can only be tested on a real Mac.
 - The analysis runs as root with Full Disk Access; there is no privilege separation yet.
 - The hash chain detects changes but does not prevent them: whoever has root can recompute it. Protection relies on
   agents not having root.
+- eslogger's JSON format is not guaranteed by Apple. If fields are renamed in a macOS update, filtering and
+  attribution can fail silently. Run a short function test after each update.
+- Changes are seen when a file is closed. Writes through `mmap` or into files kept open for a long time can appear
+  late or not at all.
+- Notifications can be stopped by any process with user rights (`launchctl bootout`, Focus, notification
+  settings). Stopping the service is reported in `WARNUNGEN.log`, muting is not.
 - KIAudit only observes and warns. It does not block or undo anything.
 
 ## Security

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: version 2c-6. Short summary in the [README](../README.md).
+Status: version 2c-13. Short summary in the [README](../README.md).
 
 Code, comments and log output are in German. German terms that appear in logs or in `agenten.conf` are quoted
 verbatim, with a translation in parentheses where it helps. The log levels are `INFO`, `HINWEIS` (notice) and
@@ -87,6 +87,11 @@ Classes:
   `~/.local/bin/claude`.
 - **modellserver** (model server): local model server, inventory only.
 
+Own additions go into `agenten-lokal.conf` next to `agenten.conf` (2c-13). It may only contain `heikle_pfade` (a
+list of paths), which are added to those from `agenten.conf`. The installer creates it empty once and never
+overwrites it, so private paths survive updates and stay out of the repository. If the file is broken, a symlink,
+or (when running as root) not owned by root or writable by others, the daemon ignores it and reports a WARNUNG.
+
 Shipped: `claude-desktop`, `github-copilot` (detection only), `claude-code`, `gemini-cli`, `codex`,
 `copilot-cli`, `aider`, `ollama`. A new agent is a new entry.
 
@@ -127,6 +132,8 @@ link to Claude. KIAudit therefore works with a time window:
 - Signal: Claude starts `Claude.app/Contents/Helpers/app-cu-helper`. Window = run time of the helper + 120 s.
 - Within the window, files that GUI apps write in the home folder (outside `~/Library`), app starts, program
   starts in the terminal and typed commands are marked as «Benutzer/claude-desktop?» (user or claude-desktop?).
+  Since 2c-13 this also applies to writes to sensitive paths anywhere (e.g. `~/Library/LaunchAgents/`); these are
+  a WARNUNG in `WARNUNGEN.log`.
 - Limit: actions before the helper starts do not fall into the window.
 
 ## Readable logs
@@ -249,6 +256,10 @@ Evaluation happens in the main loop, because it needs the process tree.
   `eingegeben (Exit 0, 6.0 s, ES: 31 Programme (make, cc))` (typed (exit 0, 6.0 s, ES: 31 programs (make, cc))).
 - HINWEIS on: an external command without a program start, a command during Computer Use, a login shell without
   the hook, a shell whose hook has gone silent.
+- A command is evaluated after its E line (+ 2 s), at the latest after 15 s («läuft noch», still running).
+  Programs that a still running command starts later appear as «gestartet (während Befehl N läuft)» (started
+  while command N is running) for up to `befehl_max_sekunden` (3600 s) and do not count as programs without a
+  typed command (2c-13, B3).
 - Limit: any process with user rights can write lines to the transport file or switch off the hook. Endpoint
   Security remains authoritative; the hook provides the exact wording and shows discrepancies.
 
@@ -312,6 +323,17 @@ nothing.
 - Processing runs as root with Full Disk Access (inherited from the starter). Input from the user's home folder is
   read without following symlinks, but there is no privilege separation.
 - Protection against forgery relies on agents not having root.
+- eslogger's JSON format is not guaranteed. A renamed field (`modified`, `responsible_audit_token`) would make
+  filtering or attribution fail silently; only a missing `global_seq_num` is detected. Function test after each
+  macOS update.
+- File changes are seen on `close` with `modified`. Writes via `mmap` or into files that stay open appear late or
+  not at all.
+- Moving files to the Trash is a `rename`. Since 2c-13 it appears as «in den Papierkorb» (to the Trash) and counts
+  towards mass deletion.
+- Notifications can be stopped or muted by any process with user rights. Stopping (`launchctl bootout`) is reported
+  in `WARNUNGEN.log` at the next inventory, muting (Focus, notification settings) is not.
+- A CLI agent that was already running when the daemon started is known from `ps` only, without signature; a
+  profile that matches only by signature does not recognise it until its next `exec`.
 - KIAudit only reports after something has happened. It blocks nothing.
 
 ## Outlook

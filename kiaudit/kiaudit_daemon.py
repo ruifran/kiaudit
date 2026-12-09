@@ -47,11 +47,12 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-12"
+VERSION = "2c-13"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
 STD_KONFIG = "/Library/Application Support/KIAudit/agenten.conf"
+LOKAL_NAME = "agenten-lokal.conf"  # 2c-13: eigene Ergänzungen, vom Installer nie überschrieben
 STD_LOGS = "/Library/Logs/KIAudit"
 STD_ZUSTAND = "/Library/Application Support/KIAudit/zustand.json"
 GRUPPE_ADMIN = 80  # Gruppe admin: der Benutzer kann lesen, nicht schreiben
@@ -205,6 +206,37 @@ def exec_passt(muster, exe, befehl, sid=None, tid=None):
 
 
 class Konfig(object):
+    def _lokal_laden(self, pfad):
+        """agenten-lokal.conf lesen: nur «heikle_pfade» (Liste von Pfaden). Fehlt die Datei, gilt nichts. Ist sie
+        kaputt oder unsicher, läuft der Daemon ohne sie weiter und meldet das als WARNUNG."""
+        try:
+            st = os.lstat(pfad)
+        except FileNotFoundError:
+            return {}
+        except OSError as e:
+            self.lokal_meldungen.append(("WARNUNG", "agenten-lokal.conf nicht lesbar (%s)" % e.strerror))
+            return {}
+        if not stat.S_ISREG(st.st_mode):
+            self.lokal_meldungen.append(("WARNUNG", "agenten-lokal.conf ist keine Datei (Symlink?), nicht verwendet"))
+            return {}
+        if os.geteuid() == 0 and (st.st_uid != 0 or st.st_mode & 0o022):
+            self.lokal_meldungen.append(("WARNUNG", "agenten-lokal.conf gehört nicht root oder ist für andere "
+                                                    "schreibbar, nicht verwendet"))
+            return {}
+        try:
+            fd = os.open(pfad, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(fd, encoding="utf-8") as f:
+                d = json.load(f)
+            pfade = d.get("heikle_pfade", []) if isinstance(d, dict) else None
+            if not isinstance(pfade, list) or not all(isinstance(q, str) and q for q in pfade):
+                raise ValueError("«heikle_pfade» muss eine Liste von Pfaden sein")
+        except (OSError, ValueError) as e:
+            self.lokal_meldungen.append(("WARNUNG", "agenten-lokal.conf fehlerhaft, nicht verwendet: %s" % e))
+            return {}
+        if pfade:
+            self.lokal_meldungen.append(("INFO", "agenten-lokal.conf: %d zusätzliche heikle Pfade" % len(pfade)))
+        return {"heikle_pfade": pfade}
+
     def __init__(self, pfad, home):
         with open(pfad, encoding="utf-8") as f:
             roh = json.load(f)
@@ -248,7 +280,12 @@ class Konfig(object):
         self.ki_regex = re.compile(ki["pfad_regex"]) if ki.get("pfad_regex") else None
         self.ki_ausnahmen = re.compile(ki["ausnahmen_regex"]) if ki.get("ausnahmen_regex") else None
 
-        self.heikel = tuple(x(h) for h in roh.get("heikle_pfade", []))
+        # 2c-13 (Mistral 4.1): eigene Ergänzungen in agenten-lokal.conf neben agenten.conf. Der Installer legt sie
+        # einmal leer an und überschreibt sie nie; so überstehen private heikle Pfade jedes Update.
+        self.lokal_pfad = os.path.join(os.path.dirname(os.path.abspath(pfad)), LOKAL_NAME)
+        self.lokal_meldungen = []  # (stufe, text), meldet der Daemon beim Start
+        lokal = self._lokal_laden(self.lokal_pfad)
+        self.heikel = tuple(x(h) for h in list(roh.get("heikle_pfade", [])) + lokal.get("heikle_pfade", []))
         self.eigene_pfade = tuple(x(h) for h in roh.get("eigene_pfade", []))
         self.terminal_apps = tuple(roh.get("terminal_apps", []))
         self.rauschen = set((roh.get("rauschen") or {}).get("signing_ids", []))
@@ -699,7 +736,8 @@ class Lesbar(object):
             return
         e["aktion"] = aktion
 
-    def umbenennen(self, ts, log, agent, quelle, quelle_pfad, ziel_pfad, ueberschreibt, seq, stufe):
+    def umbenennen(self, ts, log, agent, quelle, quelle_pfad, ziel_pfad, ueberschreibt, seq, stufe,
+                   aktion="umbenannt"):
         alt = self.puffer.pop((log, agent, quelle_pfad), None)
         platzhalter = self.puffer.get((log, agent, ziel_pfad))
         zusatz = "überschreibt bestehende Datei" if ueberschreibt else None
@@ -721,7 +759,7 @@ class Lesbar(object):
         if alt is not None:
             self.puffer[(log, agent, quelle_pfad)] = alt
         self.puffer[(log, agent, quelle_pfad + "\x00" + ziel_pfad)] = self._eintrag(
-            ts, log, agent, quelle, "umbenannt", quelle_pfad + " → " + ziel_pfad, seq, stufe, "datei", zusatz)
+            ts, log, agent, quelle, aktion, quelle_pfad + " → " + ziel_pfad, seq, stufe, "datei", zusatz)
 
     def programmstart(self, ts, log, agent, quelle, befehl, prog, seq, stufe="INFO"):
         self.puffer[(log, agent, "\x01exec", seq)] = self._eintrag(
@@ -762,10 +800,11 @@ class Lesbar(object):
     def ausgeben(self):
         if not self.puffer:
             return
-        eintraege = list(self.puffer.values())
-        self.puffer.clear()
+        if len(self.puffer) > 50000:
+            self.puffer.clear()  # Schreiben scheitert dauerhaft (z.B. Platte voll): Speicher begrenzen
+            return
         gruppen = collections.OrderedDict()
-        for e in eintraege:
+        for key, e in list(self.puffer.items()):
             if e["art"] == "datei":
                 ordner = os.path.dirname(e["ziel"].split(" → ")[-1])
                 g = ("d", e["log"], e["agent"], ordner)
@@ -773,21 +812,29 @@ class Lesbar(object):
                 g = ("x", e["log"], e["agent"], e["art"][5:])
             else:
                 g = ("n", id(e))
-            gruppen.setdefault(g, []).append(e)
+            gruppen.setdefault(g, []).append((key, e))
         zeilen = []
-        for g, liste in gruppen.items():
+        for g, paare in gruppen.items():
+            liste = [e for _, e in paare]
             if g[0] in ("d", "x") and len(liste) >= self.sammel_ab:
-                zeilen.append(self._sammelzeile(g, liste))
+                s0, log, ts, text = self._sammelzeile(g, liste)
+                zeilen.append((s0, log, ts, text, [k for k, _ in paare]))
             else:
-                for e in liste:
-                    zeilen.append((e["s0"], e["log"], e["ts"], self._einzelzeile(e)))
+                for k, e in paare:
+                    zeilen.append((e["s0"], e["log"], e["ts"], self._einzelzeile(e), [k]))
         zeilen.sort(key=lambda z: (z[1], z[2], z[0] if z[0] is not None else -1))
         pro_datei = collections.OrderedDict()
-        for s0, log, ts, text in zeilen:
+        for s0, log, ts, text, keys in zeilen:
             rel = "%s/%s.log" % (log, datum_lokal(ts))
-            pro_datei.setdefault(rel, []).append(text)
-        for rel, texte in pro_datei.items():
+            pro_datei.setdefault(rel, ([], []))
+            pro_datei[rel][0].append(text)
+            pro_datei[rel][1].extend(keys)
+        # 2c-13 (Mistral 2.2): Einträge erst nach erfolgreichem Schreiben aus dem Puffer nehmen. Schlägt eine
+        # Datei fehl, bleiben ihre Einträge (und die der folgenden Dateien) für den nächsten Versuch erhalten.
+        for rel, (texte, keys) in pro_datei.items():
             self._anhaengen(rel, "".join(texte))
+            for k in keys:
+                self.puffer.pop(k, None)
 
     def _ident(self, s0, s1):
         if s0 is None:
@@ -957,6 +1004,8 @@ class Daemon(object):
         self.roh.schreibe({"e": "start", "v": VERSION, "pid": os.getpid(),
                            "ereignisse": ",".join(ereignisse)}, ts)
         self.les.system(ts, "INFO", "Daemon gestartet", "Version %s, %s" % (VERSION, info))
+        for stufe, text in self.k.lokal_meldungen:
+            self.meldung(ts, stufe, text, self.k.kurz(self.k.lokal_pfad), quelle="Konfiguration")
         for stufe, text in self.roh.meldungen:
             self.les.system(ts, stufe, text)
             self.roh.schreibe({"e": "meldung", "stufe": stufe, "text": text}, ts)
@@ -1451,6 +1500,8 @@ class Daemon(object):
         p1, p2, ueber, aktion = self.datei_pfade(typ, ev)
         if not p1 or p1.startswith("/dev/"):
             return
+        if typ == "rename" and self.in_papierkorb(p2) and not self.in_papierkorb(p1):
+            aktion = "in den Papierkorb"  # 2c-13 (Gemini 1.1)
         pfade = [p for p in (p1, p2) if p]
 
         # Schreibzugriffe auf die eigenen Protokolle durch fremde Prozesse
@@ -1471,13 +1522,20 @@ class Daemon(object):
         # ---- Benutzerseite ----
         cu = self.cu_agent(ts)
         ziel = p2 or p1
-        if cu and self.ist_gui_app(i) and ziel.startswith(self.k.home + "/") \
-                and not ziel.startswith(self.k.home + "/Library/"):
+        # 2c-13 (Gemini 2.2): heikle Pfade auch ausserhalb des Home oder in ~/Library (z.B. LaunchAgents)
+        if cu and self.ist_gui_app(i) and (heikel or (ziel.startswith(self.k.home + "/")
+                                                      and not ziel.startswith(self.k.home + "/Library/"))):
             agent = "Benutzer/%s?" % cu
             q = "Computer Use? (%s)" % os.path.basename(i["x"])
             self._roh(basis, i, agent, p=p1, p2=p2, ue=1 if ueber else None, cu=1, hk=1 if heikel else None)
             self._lesbar_datei(typ, "agenten/" + cu, agent, q, p1, p2, ueber, aktion, seq, ts,
                                "WARNUNG" if heikel else "INFO", None)
+            if heikel:
+                # 2c-13: auch nach WARNUNGEN.log (und damit als Mitteilung), eine pro Bereich und Minute
+                bereich = self.k.heikel_bereich(p2 or p1) or self.k.heikel_bereich(p1)
+                if self.einmal(datum_lokal(ts), "heikel_cu", (cu, bereich, minute_von(ts))):
+                    self.les.warnung(ts, agent, q, "heikler Pfad: " + aktion,
+                                     self.k.kurz(p1) + ((" → " + self.k.kurz(p2)) if p2 else ""), "#%s" % seq)
             return
 
         if typ in ("unlink", "rename") and p1 in self.agent_pfade:
@@ -1538,7 +1596,8 @@ class Daemon(object):
                             agent=agent, quelle=wname)
         if eigen and not heikel:
             return
-        self._masse_zaehlen(ts, agent, typ)
+        # 2c-13 (Gemini 1.1): Verschieben in den Papierkorb zählt für die Massenlöschung
+        self._masse_zaehlen(ts, agent, "unlink" if aktion == "in den Papierkorb" else typ)
         if typ == "rename" and p2:
             self.agent_pfade.pop(p1, None)  # 2c-4: alter Name gehört nicht mehr dem Agenten
         if typ != "unlink":
@@ -1576,7 +1635,8 @@ class Daemon(object):
                         akt = "angelegt"
                 self.les.datei(ts, log, agent, quelle, akt, p2, seq, stufe, zusatz)
                 return
-            self.les.umbenennen(ts, log, agent, quelle, p1, p2, ueber, seq, stufe)
+            self.les.umbenennen(ts, log, agent, quelle, p1, p2, ueber, seq, stufe,
+                                "in den Papierkorb" if aktion == "in den Papierkorb" else "umbenannt")
             return
         if typ in ("create", "close", "truncate") and ist_tmp(p1):
             self.les.tmp_merken(ts, log, agent, quelle, p1, seq, stufe)
@@ -1644,6 +1704,13 @@ class Daemon(object):
             self.roh.schreibe({"e": "eigen", "a": agent, "n": sum(ordner.values()),
                                "o": dict(sorted(ordner.items(), key=lambda x: -x[1])[:15])}, ts)
         self.eigen.clear()
+
+    def in_papierkorb(self, pfad):
+        """Papierkorb des Benutzers (~/.Trash) oder eines Volumes (/Volumes/<name>/.Trashes)."""
+        if not pfad:
+            return False
+        return pfad.startswith(self.k.home + "/.Trash/") or \
+            (pfad.startswith("/Volumes/") and "/.Trashes/" in pfad)
 
     def _masse_zaehlen(self, ts, agent, typ):
         m = minute_von(ts)

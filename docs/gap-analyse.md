@@ -1,6 +1,9 @@
 # Gap analysis (December 2026)
 
-State of the analysis: 2c-2 (commit `1623726`). Basis: the reviews in [review-2026-12.md](review-2026-12.md) and
+State of the analysis: 2c-2 (commit `1623726`), with the tables unchanged since 2c-4. The overall review of 2c-12
+(December 2026) is in [review-2026-12.md](review-2026-12.md#overall-review-of-2c-12-gemini-and-mistral); its open
+points (crontab and launchd jobs without plist in the inventory, `setmode`, noise from terminal helpers) are listed
+there. Basis: the reviews in [review-2026-12.md](review-2026-12.md) and
 ChatGPT's follow-up question on them. Checked against the source code, not the documentation.
 
 Decision: only what improves existing functions is implemented. This was done in version 2c-3 and is marked below

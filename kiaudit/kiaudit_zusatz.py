@@ -268,8 +268,13 @@ def plist_stand(pfad):
     if not stat.S_ISREG(st.st_mode) or st.st_size > 1024 * 1024:
         return {"fehler": "unerwartet", "mt": int(st.st_mtime)}
     try:
-        with open(pfad, "rb") as f:
-            b = f.read()
+        # 2c-13 (Gemini 3.4): wie datei_stand ohne Symlink und ohne Warten (Pipe statt Datei untergeschoben)
+        fd = os.open(pfad, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "rb") as f:
+            sf = os.fstat(f.fileno())
+            if not stat.S_ISREG(sf.st_mode):
+                return {"fehler": "unerwartet", "mt": int(st.st_mtime)}
+            b = f.read(1024 * 1024 + 1)
     except OSError as e:
         return {"fehler": "nicht lesbar (%s)" % e.strerror, "mt": int(st.st_mtime)}
     r = {"sha": sha(b), "mt": int(st.st_mtime), "uid": st.st_uid}
@@ -711,6 +716,8 @@ class ZshAbgleich(object):
         self.datei = d.k.erweitern(c.get("datei", "~/Library/Logs/KIAudit-zsh/befehle.tsv"))
         self.warte = float(c.get("wartezeit_sekunden", 15))
         self.hook_frist = float(c.get("hook_frist_sekunden", 30))
+        # 2c-13: so lange gelten Programmstarts einer Shell nach einer B-Zeile ohne E-Zeile als Teil des Befehls
+        self.befehl_max = float(c.get("befehl_max_sekunden", 3600))
         self.aktiv = bool(c.get("aktiv", True))
         self.shells = {}                       # pid -> Zustand
         self.erwartet = {}                     # Login-zsh (ES) -> Zeit, Hook-Startzeile erwartet
@@ -747,7 +754,11 @@ class ZshAbgleich(object):
                                       "cwd": unescape(t[8]), "befehl": befehl, "rc": None, "tty": t[4]}
             s["aussen"] = 0
             s["still"] = False
+            s["laeuft"] = t[6]  # 2c-13 (B3): Befehl läuft, bis seine E-Zeile kommt
+            s["laeuft_t"] = zeit
         elif art == "E" and len(t) >= 8:
+            if s.get("laeuft") == t[6]:
+                s["laeuft"] = None
             c = self.offen.get((sh, t[6]))
             if c is not None:
                 c["t1"] = zeit
@@ -854,6 +865,12 @@ class ZshAbgleich(object):
             aktion = "gestartet"
             for sh in e["anc"]:
                 s = self.shells.get(sh)
+                if s is not None and s.get("laeuft") is not None \
+                        and 0 <= e["ts"] - s["laeuft_t"] <= self.befehl_max:
+                    # 2c-13 (B3, Mistral 3.2): Ein langer Befehl (länger als die Wartezeit) startet weiter
+                    # Programme. Das ist kein Zeichen für einen abgeschalteten Hook.
+                    aktion = "gestartet (während Befehl %s läuft)" % s["laeuft"]
+                    break
                 if s is not None:
                     aktion = "gestartet (ohne eingegebenen Befehl)"
                     s["aussen"] += 1

@@ -14,7 +14,7 @@ Grundlage ist Apples Endpoint Security über `/usr/bin/eslogger`. KIAudit läuft
 die Standardbibliothek von Python 3.9 aus macOS und baut nie eine Netzwerkverbindung auf.
 
 > **Stand: experimentell.** KIAudit ist mit echten `eslogger`-Aufnahmen und künstlichen Ereignissen getestet
-> (siehe [Tests](#tests)). Im **Dauerbetrieb auf einem echten Mac lief es noch nicht**. Lies den Code, bevor du
+> (siehe [Tests](#tests)). Seit Dezember 2026 läuft es auf einem echten Mac im Probebetrieb. Lies den Code, bevor du
 > etwas installierst, das als root läuft.
 
 ## Was erfasst wird
@@ -83,8 +83,8 @@ Dateien vorher.
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-12:
-   `e0e3f809a1f8c781b86ea217075d8d6fb709a59e7d2ff5254166af465878238f`
+   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-13:
+   `ae366d7b367529e3848636df6750c4d1123e7cb00f80d940bcd9d841784c78a8`
    Mit einer zweiten Quelle ausserhalb dieses Repos vergleichen (z.B. dem Wert, den du beim Durchsehen dieser
    Version notiert hast). Eine Prüfsumme, die nur neben dem Code steht, schützt vor Übertragungsfehlern, nicht vor
    jemandem, der das Repo ändern kann.
@@ -99,6 +99,14 @@ Dateien vorher.
    ```
 5. Wenn das Skript danach fragt: `kiaudit-starter` Festplattenvollzugriff geben (Systemeinstellungen →
    Datenschutz & Sicherheit).
+
+Eigene heikle Pfade (z.B. ein privater Ordner) gehören in `/Library/Application Support/KIAudit/agenten-lokal.conf`
+(`{"heikle_pfade": ["~/Ordner/"]}`). Der Installer legt sie einmal leer an und überschreibt sie nie; Updates
+ersetzen nur `agenten.conf`. Danach den Daemon neu laden: `sudo launchctl kickstart -k system/ch.kiaudit.daemon`.
+
+Nach jedem macOS-Update ein kurzer Funktionstest: Einen Agenten eine Datei in einem freigegebenen Ordner anlegen
+lassen und prüfen, ob sie in `agenten/<name>/` steht. Das Ausgabeformat von eslogger ist nicht garantiert;
+umbenannte Felder würden die Auswertung still lahmlegen (erkannt wird nur eine fehlende `global_seq_num`).
 
 Entfernen mit `sudo bash deinstallieren.sh`. Das Skript fragt, ob die Protokolle bleiben sollen.
 
@@ -138,6 +146,12 @@ Installer und Startprogramm lassen sich nur auf einem echten Mac prüfen.
 - Die Auswertung läuft als root mit Festplattenvollzugriff; eine Trennung der Rechte gibt es noch nicht.
 - Die Hash-Kette zeigt Änderungen, verhindert sie aber nicht: Wer root hat, kann sie neu berechnen. Der Schutz
   beruht darauf, dass Agenten kein root haben.
+- Apple garantiert das JSON-Format von eslogger nicht. Werden Felder bei einem macOS-Update umbenannt, können
+  Filter und Zuordnung still ausfallen. Nach jedem Update kurz testen.
+- Änderungen werden beim Schliessen einer Datei sichtbar. Schreiben über `mmap` oder in lange offene Dateien
+  erscheint spät oder gar nicht.
+- Jeder Prozess mit Benutzerrechten kann die Mitteilungen stoppen (`launchctl bootout`, Fokus,
+  Mitteilungseinstellungen). Das Stoppen des Dienstes steht in `WARNUNGEN.log`, das Stummschalten nicht.
 - KIAudit beobachtet und warnt nur. Es blockiert nichts und macht nichts rückgängig.
 
 ## Sicherheit
