@@ -20,6 +20,77 @@ only the Python 3.9 standard library that ships with macOS, and never opens a ne
 Code, comments and log output are in German. The documentation in `docs/` is in English; a German overview is in
 [LIESMICH.md](LIESMICH.md).
 
+## Why
+
+AI agents now edit files, run shell commands, install packages and add MCP servers on their own. Their chat
+transcripts say what they *intended* to do; the operating system knows what actually happened. KIAudit writes down
+the operating system's view, per agent, in plain text files you can read with `less` or `grep`, without sending
+anything anywhere. It is meant for people who let agents work on their own Mac and want to be able to answer
+"what did it touch?" afterwards.
+
+## Example output
+
+The lines below are made up for illustration, but use the real format and wording. Log text is German; the
+translation of the key terms is in the comments.
+
+`WARNUNGEN.log` (warnings, each one also triggers a macOS notification):
+
+```
+2026-12-10 14:21:07 | WARNUNG | claude-code | CLI | heikler Pfad: geändert | ~/.zshrc | #482113
+2026-12-10 14:23:40 | WARNUNG | codex | Wächter | Massenlöschung: 212 Dateien in einer Minute |  |
+2026-12-10 15:02:11 | WARNUNG | gemini-cli | CLI | LaunchAgent registriert | ~/Library/LaunchAgents/com.example.sync.plist → ~/code/sync/run.sh | #501877
+2026-12-10 15:40:52 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 5 Ereignisse fehlen |  | #511020–511024
+```
+
+`heikler Pfad: geändert` = sensitive path changed, `Wächter` = watchdog, `Massenlöschung` = mass deletion,
+`LaunchAgent registriert` = LaunchAgent registered, `Lücke im ES-Strom: 5 Ereignisse fehlen` = gap in the Endpoint
+Security stream, 5 events missing. The ID column holds the `global_seq_num` of the event in the raw log.
+
+`agenten/claude-desktop/2026-12-10.log` (everything one agent did):
+
+```
+2026-12-10 10:02:14 | INFO | claude-desktop | Shell | angelegt | ~/code/webapp/src/api.ts | #401233
+2026-12-10 10:02:15 | INFO | claude-desktop | Shell | geändert | ~/code/webapp/package.json | #401240
+2026-12-10 10:02:31 | INFO | claude-desktop | Shell | Sammel: 1840 Dateien (angelegt 1840) | ~/code/webapp/node_modules/ | #401251–403090
+2026-12-10 10:05:02 | INFO | claude-desktop | Rückkopie | angelegt | ~/code/webapp/README.md | #403311
+2026-12-10 10:07:45 | INFO | claude-desktop | Browser-Download | heruntergeladen | ~/Downloads/dataset.zip | #403590
+```
+
+`Shell` = written from Claude's Linux VM, `Rückkopie` = copied back from the cloud by the app, `angelegt` /
+`geändert` = created / changed, `Sammel` = many files grouped into one line.
+
+`tagesbericht/2026-12-10.md` (daily report at 20:00, only on days with agent activity, shortened):
+
+```markdown
+# KIAudit Tagesbericht 10.12.2026
+
+Zeitraum: 09.12.2026 20:00 bis 10.12.2026 20:00
+
+Kurz: claude-code: 1 Datei; claude-desktop: 1846 Dateien, 3 Programme; codex: 212 Dateien; gemini-cli: 2 Dateien; 4 Warnungen; Überwachung mit Lücken
+
+Überwachung: mit Lücken: 1 Lücke (5 Ereignisse fehlen) (Einzelheiten unter «KIAudit selbst»)
+
+## Agenten
+
+**claude-desktop**: 9 Zeilen (0 WARNUNG, 0 HINWEIS)
+- Dateien: angelegt 1843, geändert 3
+- Programmstarts: 3
+- Einzelheiten: agenten/claude-desktop/
+
+## Warnungen (4)
+
+- 10.12. 14:21 claude-code, CLI: heikler Pfad: geändert ~/.zshrc
+- 10.12. 14:23 codex, Wächter: Massenlöschung: 212 Dateien in einer Minute
+- 10.12. 15:02 gemini-cli, CLI: LaunchAgent registriert ~/Library/LaunchAgents/com.example.sync.plist → ~/code/sync/run.sh
+- 10.12. 15:40 KIAudit, Daemon: Lücke im ES-Strom: 5 Ereignisse fehlen
+
+## Hintergrund-Inventar (1 Änderung)
+
+- 10.12. 10:15 claude-code Konfiguration geändert: ~/.claude.json (mcpServers neu: web)
+```
+
+`Überwachung: mit Lücken` = monitoring with gaps, `mcpServers neu: web` = new MCP server "web".
+
 ## What it does
 
 | Area | What is logged |
@@ -128,6 +199,19 @@ bash tests/alle_tests.sh
 The installer and the starter binary can only be tested on a real Mac.
 
 ## Limitations
+
+In short, KIAudit is **not**:
+
+- **a sandbox or blocker.** It observes and warns afterwards; it does not stop, block or undo anything.
+- **tamper-proof against root.** The hash chain shows changes, but whoever has root can rewrite it. Never give an
+  agent root or passwordless `sudo`.
+- **a network monitor.** It opens no connections and records none. Use a separate firewall (for example LuLu).
+- **a transcript of the conversation.** It sees processes and files, not prompts, answers or the agent's reasoning.
+- **complete for every agent.** Agents in a browser or editor cannot be told apart from the user, and what runs
+  inside Claude's Linux VM is invisible apart from file changes in shared folders.
+- **tested on many Macs.** So far it runs on one Mac. Reports from other setups are welcome.
+
+In detail:
 
 - What Claude runs inside its Linux VM (commands, network) is invisible to macOS. Only file changes in shared
   folders are visible.
