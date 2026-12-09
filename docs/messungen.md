@@ -178,6 +178,13 @@ The bundled MCP servers give the app agent abilities on the Mac (git, controllin
 `gemini-desktop` since 2c-14. Not yet measured with eslogger: which processes write, whether helpers carry their
 own signing IDs, and when `apple_apps_mcp_server` runs (signal for a computer-use window, off until measured).
 
+First observation in the trial run (9 December 2026): Google Antigravity ran through the bundled `agy`
+(`/Applications/Gemini.app/Contents/Helpers/agy`) and was attributed to `gemini-desktop` with write path «agy».
+It keeps its logs, conversation data and summaries under `~/.gemini/antigravity/` (`brain/`, `log/`,
+`conversation_summaries.db`, `agyhub_summaries_proto.pb…`). Because `~/.gemini/` is a sensitive path, this gave one
+WARNUNG per minute; since 2c-15 these paths are housekeeping of this profile (`eigenbetrieb_heikel`). Its test
+runs also triggered the mass change and mass deletion warnings, which was correct.
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:
