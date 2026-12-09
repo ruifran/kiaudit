@@ -67,6 +67,13 @@ def lauf(cmd, timeout=90):
         return None
 
 
+def pause_fuer_leser():
+    """2c-9: Die Inventaraufnahme läuft in einem eigenen Thread. Ihre reinen Python-Schleifen halten das GIL so lange,
+    dass der Leser-Thread die Pipe von eslogger nicht schnell genug leert; dann verwirft Endpoint Security Ereignisse
+    (gemessen: Lücken genau zu den Inventarzeitpunkten). Eine kurze Pause gibt das GIL frei."""
+    time.sleep(0.001)
+
+
 def datum_von(ts):
     return time.strftime("%Y-%m-%d", time.localtime(ts))
 
@@ -313,7 +320,9 @@ class Inventar(object):
         r["dateien"] = self.dateien_lesen()
         pids = set(x["pid"] for x in parse_ps(r["ps"]))
         r["exe"] = {}
-        for pid in pids:
+        for n, pid in enumerate(pids):
+            if n % 50 == 49:
+                pause_fuer_leser()
             e = nachschlagen(pid)
             if e:
                 r["exe"][pid] = e
@@ -329,6 +338,7 @@ class Inventar(object):
             for n in namen:
                 if n.startswith("."):
                     continue
+                pause_fuer_leser()
                 s = plist_stand(os.path.join(o, n))
                 if s is not None:
                     launchd[os.path.join(o, n)] = s
