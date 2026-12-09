@@ -3,6 +3,19 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-9 (Dezember 2026)
+
+Erste Betriebsstunde auf dem Mac und Prüfung des Installationsprotokolls durch Mistral.
+
+### Korrigiert
+- Lücken im ES-Strom bei jeder Inventaraufnahme (gemessen: 125 Ereignisse 30 s nach dem Start, 111 Ereignisse
+  15 Min. später, beide Male genau zur Inventarzeit). Die Inventaraufnahme rechnet in einem eigenen Thread und hielt
+  das GIL so lange, dass der Leser-Thread die Pipe von eslogger nicht rechtzeitig leerte. Jetzt gibt der Daemon das
+  GIL häufiger ab (`sys.setswitchinterval(0.001)`), und die zwei Schleifen der Inventaraufnahme machen kurze Pausen.
+- `installieren.sh` Schritt 9: Scheitert `launchctl bootstrap`, endet das Skript nicht mehr ohne Erklärung
+  (`set -e`), sondern läuft in die bestehende Prüfung mit Hinweisen und «Trotzdem weiterfahren?» (Mistral F1.2).
+- Zwei Kommentare im Installer nannten 2c-7 statt 2c-8 (Mistral Sonst.1).
+
 ## 2c-8 (Dezember 2026)
 
 Zweiter Fehler bei der Installation auf dem Mac (Phase 3).

@@ -47,7 +47,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-8"
+VERSION = "2c-9"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -1941,6 +1941,10 @@ def main_live(a):
     if os.geteuid() != 0:
         sys.exit("KIAudit muss als root laufen (LaunchDaemon).")
     os.umask(0o027)
+    # 2c-9: GIL häufiger abgeben (Standard 5 ms), damit der Leser-Thread eslogger auch dann zügig abnimmt, wenn ein
+    # anderer Thread rechnet. Sonst wartet der Leser pro Zeile bis zu 5 ms auf das GIL, die Pipe läuft voll und
+    # Endpoint Security verwirft Ereignisse («Lücke im ES-Strom», gemessen bei der Inventaraufnahme).
+    sys.setswitchinterval(0.001)
     home = a.home or konsolen_home()
     konf = Konfig(a.konfig, home)
     nachschlagen = _proc_pidpath_fabrik()
