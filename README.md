@@ -83,8 +83,8 @@ KIAudit runs as root. Install it only from a folder that no AI agent can write t
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-11:
-   `8d814f643f86e583cb60286ee945e916703bd56d69ac974b362ccfc9c74746d4`
+   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-12:
+   `e0e3f809a1f8c781b86ea217075d8d6fb709a59e7d2ff5254166af465878238f`
    Compare it with a second source outside this repository (for example the value you noted when you
    reviewed this version). A checksum stored only next to the code protects against transfer errors, not against
    someone who can change the repository.

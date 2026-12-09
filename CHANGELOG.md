@@ -3,6 +3,21 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-12 (Dezember 2026)
+
+Prüfung von 2c-11 durch Gemini und Mistral.
+
+### Korrigiert
+- Startet eslogger neu, entfernt der Daemon die alte pid aus den eigenen Prozessen. eslogger blendet sein eigenes
+  exit aus, die pid blieb deshalb stehen und hätte einen späteren fremden Prozess mit derselben pid verborgen
+  (Mistral 2.5).
+- Beim Beenden wartet der Daemon bis 3 s auf eslogger und beendet ihn sonst hart. Seit 2c-11 läuft eslogger in
+  eigener Prozessgruppe und wird von launchd nicht mehr mitbeendet (Gemini 3.2, Mistral 3.2). Gemessen auf dem Mac:
+  nach Neustart und nach hartem Absturz des Daemons blieb kein alter eslogger stehen; das ist eine Vorsichtsmassnahme.
+
+### Tests
+- Fall R20 in `tests/test_2c.py`, scheitert gegen 2c-11.
+
 ## 2c-11 (Dezember 2026)
 
 Ursache der Lücken im ES-Strom gefunden (Einzelheiten im Installationsprotokoll).

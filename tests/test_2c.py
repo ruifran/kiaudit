@@ -937,6 +937,24 @@ def fall_r19_eslogger_eigene_gruppe(code):
 FAELLE += [("R19 eslogger eigene Prozessgruppe", fall_r19_eslogger_eigene_gruppe)]
 
 
+def fall_r20_eslogger_beenden(code):
+    """R20: Beim Neustart von eslogger verlässt seine alte pid eigene_pids (sein exit ist ausgeblendet). Beim Beenden
+    wartet der Daemon auf eslogger und beendet ihn notfalls hart."""
+    import inspect
+    import re
+    quelle = inspect.getsource(M.main_live)
+    m = re.search(r'elif art == "ende" and inhalt == "es":(.*?)es_starten\(\)', quelle, re.S)
+    neustart = bool(m) and "eigene_pids.discard(es.pid)" in m.group(1)
+    ende = quelle[quelle.rfind("STOPP.set()"):]
+    beenden = "es.wait(timeout=" in ende and "es.kill()" in ende
+    ok = neustart and beenden
+    return ok, "pid bei Neustart entfernt, Beenden mit wait/kill" if ok else \
+        "Neustart entfernt pid: %s, Beenden mit wait/kill: %s" % (neustart, beenden)
+
+
+FAELLE += [("R20 eslogger beenden", fall_r20_eslogger_beenden)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()
