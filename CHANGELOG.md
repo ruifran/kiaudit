@@ -3,6 +3,21 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-8 (Dezember 2026)
+
+Zweiter Fehler bei der Installation auf dem Mac (Phase 3).
+
+### Korrigiert
+- `installieren.sh` Schritt 5: `kiaudit-starter.c` liess sich nicht übersetzen (`'errno.h' file not found`). Der
+  Installer rief den clang der Xcode-Toolchain direkt auf (Pfad von `xcrun --find clang`); so aufgerufen kennt er
+  das macOS-SDK nicht, und unter `sudo` ist kein `SDKROOT` gesetzt. Jetzt mit `-isysroot` und dem Pfad von
+  `xcrun --sdk macosx --show-sdk-path`.
+
+### Verbessert
+- Schritt 2 (Voraussetzungen, auch `--nur-pruefen`) sucht das SDK und übersetzt `kiaudit-starter.c` probeweise
+  (`-fsyntax-only`). Ein solcher Fehler fällt damit schon im Trockenlauf auf.
+- Der Starter wird im root-eigenen Prüfordner gebaut; bei einem Abbruch bleibt kein leerer Bauordner zurück.
+
 ## 2c-7 (Dezember 2026)
 
 Fehler beim ersten Trockenlauf auf dem Mac (Phase 3).
