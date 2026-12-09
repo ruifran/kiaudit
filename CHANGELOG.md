@@ -13,6 +13,12 @@ Fehler beim ersten Trockenlauf auf dem Mac (Phase 3).
   Die beiden Skripte werden jetzt mitkopiert und mitgeprüft (nicht installiert). Seit 2c-1r vorhanden, weil der
   Installer nur auf macOS mit root läuft und von den Tests nicht erfasst wurde.
 
+### Verbessert
+- `deinstallieren.sh` entfernt zusätzlich eine liegengebliebene Prüfkopie eines abgebrochenen Installers
+  (`/private/var/root/kiaudit-install.*`), kontrolliert am Schluss, ob noch ein Teil von KIAudit vorhanden oder
+  geladen ist, nennt, was bewusst bleibt (Protokolle, Sicherungen der `~/.zshrc`), und öffnet die Einstellungen
+  für den Festplattenvollzugriff. Im Kopf steht die Liste aller Orte, die die Installation anlegt.
+
 ### Tests
 - `tests/alle_tests.sh` Teil 6: Die Liste der Dateien für die Prüfkopie muss genau `PRUEFSUMMEN.sha256`
   entsprechen. Scheitert gegen 2c-6.
