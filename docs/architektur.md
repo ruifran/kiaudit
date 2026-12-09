@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: Version 2c-5. Englische Kurzfassung im [README](../README.md).
+Stand: Version 2c-6. Englische Kurzfassung im [README](../README.md).
 
 KIAudit protokolliert auf einem Mac, was KI-Agenten tun: Dateiänderungen, Programmstarts, Hintergrundobjekte,
 Änderungen an ihrer eigenen Konfiguration. Dazu kommen ein Inventar der Hintergrundprozesse und alle im Terminal
@@ -278,6 +278,9 @@ Festplattenvollzugriff (von Hand), Daemon, Mitteilungsdienst, Prüfung der Hash-
   Agenten. Gemessen im Dezember 2026: kein Feld zeigt auf den Aufrufer, siehe
   [messungen.md](messungen.md#6-start-über-launchd-dezember-2026).
 - Prozesse mit Benutzerrechten können die Protokolle lesen (Gruppe admin).
+- Daemon und Mitteilungsdienst laufen beide mit `/usr/bin/python3`. Startet python3 nicht (z.B. Xcode-Lizenz
+  nach einem Update nicht bestätigt), fallen beide aus, und es kommt keine Mitteilung. Der Installer prüft python3
+  vor der Installation; im Betrieb bemerkt erst ein unabhängiger Empfänger (NAS-Syslog, Phase 4) den fehlenden Puls.
 - Der Daemon öffnet seine Protokolldateien über den Pfad. Gegen einen Austausch des Ordners schützen die Rechte von
   `/Library/Logs` (nur root); KIAudit prüft das und warnt, schreibt aber nicht über `dir_fd` (2c-4).
 - Der zsh-Hook läuft im Benutzerkontext: Jeder Prozess mit Benutzerrechten kann ihn abschalten oder falsche Zeilen

@@ -14,7 +14,7 @@ die Tests erkennen die Fehler also.
 | M2 | Heikle Pfade fehlten (`/opt/homebrew/`, `~/.local/bin/`, `~/.condarc`, `~/.config/gh/`), `/etc/` wirkte nie. | behoben; Meldungen pro Bereich zusammengefasst, damit z.B. `brew upgrade` nicht hunderte Zeilen erzeugt |
 | M3 | «Interner Fehler» ohne Mengenbegrenzung. | behoben: höchstens 5 pro Stunde, Rest gezählt |
 | M4 | Falsche WARNUNG «Rohprotokoll verändert» nach jedem unsauberen Ende. | behoben: Zustands-Hash in der Datei suchen; halbe Zeilen mit Eintrag `abbruch`, `kiaudit_pruefen.py` akzeptiert sie |
-| M5 | Abhängigkeit von `/usr/bin/python3` (Xcode-Lizenz nach Updates). | offen |
+| M5 | Abhängigkeit von `/usr/bin/python3` (Xcode-Lizenz nach Updates). | offen; Installer prüft vor der Installation, gemeinsame Abhängigkeit mit dem Mitteilungsdienst dokumentiert (2c-6) |
 | M6 | Lückenprüfung hing am exakten Textformat von eslogger. | behoben: Regex mit Leerzeichen, WARNUNG nach 100 Ereignissen ohne Sequenznummer |
 | L1 | Aufbewahrung löschte vor dem Festhalten des Hashes. | behoben |
 | L2 | Warteschlange 200'000 Zeilen (bis rund 400 MB RAM bei Rückstau). | behoben: 20'000 |

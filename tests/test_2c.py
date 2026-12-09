@@ -868,6 +868,34 @@ def fall_r16_reparent(code):
 FAELLE += [("R16 Reparenting", fall_r16_reparent)]
 
 
+# ---------------------------------------------------------------------------
+# 2c-6: fünftes externes Review (Schwärzung freistehender Schlüssel)
+# ---------------------------------------------------------------------------
+
+def fall_r17_schluessel(code):
+    """R17: Schlüssel ohne Variablennamen davor werden geschwärzt, gewöhnliche Befehle bleiben gleich.
+    Die Beispielwerte sind erfunden (Muster aus der Doku der Anbieter)."""
+    k = M.Konfig(os.path.join(code, "agenten.conf"), "/Users/user")
+    geheim = [
+        ("echo xoxb-1234567890-abcdefghij", "xoxb-1234567890"),
+        ("curl -d xoxp-1234567890-1234567890-abcdefABCDEF https://slack.com/api", "abcdefABCDEF"),
+        ("foo AIzaSyA1234567890abcdefghijklmnopqrstuv", "SyA1234567890"),
+        ("curl https://maps.example.com/x?key=geheim123&q=1", "geheim123"),
+        ("env AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE aws s3 ls", "IOSFODNN7EXAMPLE"),
+        ("aws configure set aws_secret_access_key wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMI"),
+        ("git clone https://github_pat_11ABCDEFG0123456789_abc@github.com/x/y", "11ABCDEFG0123456789"),
+    ]
+    fehlt = [b for b, w in geheim if w in k.entfernen(b) or "[ENTFERNT]" not in k.entfernen(b)]
+    harmlos = ["git checkout main", "ls /Users/user/AKIAbuch", "open https://example.com/?keys=1&q=2",
+               "python3 -m http.server 8000"]
+    veraendert = [b for b in harmlos if k.entfernen(b) != b]
+    ok = not fehlt and not veraendert
+    return ok, "freistehende Schlüssel geschwärzt" if ok else "ungeschwärzt: %r, verändert: %r" % (fehlt, veraendert)
+
+
+FAELLE += [("R17 Schlüssel", fall_r17_schluessel)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()

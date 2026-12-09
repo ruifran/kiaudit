@@ -3,6 +3,22 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-6 (Dezember 2026)
+
+Fünftes externes Review (fünf Befunde, Bewertung in `docs/review-2026-12.md`).
+
+### Verbessert
+- Schwärzung in Befehlszeilen: zusätzlich freistehende Schlüssel ohne Variablennamen davor (`github_pat_…`,
+  Slack `xox?-…`, Google `AIza…`, AWS-Schlüssel-ID `AKIA…`/`ASIA…`), Parameter `key=`/`sig=`/`access_token=` in
+  URLs und `aws configure set aws_secret_access_key <wert>`. Nur neue Regeln in `agenten.conf`.
+
+### Dokumentation
+- Gemeinsame Abhängigkeit von Daemon und Mitteilungsdienst von `/usr/bin/python3` (Audit M5).
+- Installationsanleitung: Prüfsumme mit einer zweiten Quelle ausserhalb des Repos vergleichen.
+
+### Tests
+- Fall R17 in `tests/test_2c.py`, scheitert gegen 2c-5.
+
 ## 2c-5 (Dezember 2026)
 
 Rückmeldung von Gemini Pro zu den Apple-Fakten hinter 2c-4.
