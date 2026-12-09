@@ -1,109 +1,108 @@
-# Gap-Analyse (Dezember 2026)
+# Gap analysis (December 2026)
 
-Stand der Analyse: 2c-2 (Commit `1623726`). Grundlage: die Reviews in [review-2026-12.md](review-2026-12.md) und
-die Rückfrage von ChatGPT dazu. Geprüft am Quellcode, nicht an der Doku.
+State of the analysis: 2c-2 (commit `1623726`). Basis: the reviews in [review-2026-12.md](review-2026-12.md) and
+ChatGPT's follow-up question on them. Checked against the source code, not the documentation.
 
-Entscheid: Umgesetzt wird nur, was bestehende Funktionen verbessert. Das ist in Version 2c-3 geschehen und unten
-mit «(2c-3)» markiert. Neue Ereignistypen, Signaturen, NAS und Architekturänderungen bleiben offen.
+Decision: only what improves existing functions is implemented. This was done in version 2c-3 and is marked below
+with «(2c-3)». New event types, signatures, NAS and architecture changes remain open.
 
-Kategorien: **vollständig**, **teilweise**, **fehlt**, **nicht sinnvoll**, **geplant** (Phase oder Ausblick).
+Categories: **complete**, **partial**, **missing**, **not sensible**, **planned** (phase or outlook).
 
-## 1. Ausfallzeiten des Collectors
+## 1. Collector downtime
 
-| Thema | Stand | Beleg |
+| Topic | Status | Evidence |
 |---|---|---|
-| eslogger endet → WARNUNG und Neustart (bis 20×, mit Pause) | vollständig | `main_live`, Zweig `art == "ende"` |
-| Daemon stürzt ab → launchd startet neu | vollständig | `ch.kiaudit.daemon.plist`: `KeepAlive`, `ThrottleInterval` 10 |
-| Unsauberes Ende erkennen (Zustand, halbe Zeile) | vollständig | `Roh._letzten_hash_laden` (M4) |
-| Verlorene Ereignisse zählen | vollständig | Lücke in `global_seq_num` → WARNUNG und Eintrag `luecke`; Summe `luecke_ereignisse` (2c-2) |
-| Puls jede Minute im Rohprotokoll | vollständig | `Daemon.takt`, Eintrag `puls` |
-| Daemon schreibt nicht mehr → Mitteilung | vollständig | `kiaudit_mitteilung.py` (5 Min.) |
-| Dauer einer Unterbrechung | vollständig (2c-3) | `Daemon.ausfall_melden`: Abstand zur letzten Rohzeile, Eintrag `ausfall`, INFO nach sauberem Stopp, HINWEIS nach Absturz |
-| Ruhezustand von Ausfall unterscheiden | nicht nötig | Im Ruhezustand läuft der Daemon weiter und startet nicht neu; gemeldet werden nur echte Neustarts. |
-| Tagesbericht zeigt, ob die Überwachung vollständig war | vollständig (2c-3) | Kopfzeile «Überwachung: lückenlos / mit Lücken: …» (`ueberwachung_text`). Der Bericht entsteht weiterhin nur an Tagen mit Agenten-Aktivität. |
+| eslogger ends → WARNUNG and restart (up to 20×, with a pause) | complete | `main_live`, branch `art == "ende"` |
+| Daemon crashes → launchd restarts it | complete | `ch.kiaudit.daemon.plist`: `KeepAlive`, `ThrottleInterval` 10 |
+| Detect unclean shutdown (state, half line) | complete | `Roh._letzten_hash_laden` (M4) |
+| Count lost events | complete | gap in `global_seq_num` → WARNUNG and entry `luecke`; total `luecke_ereignisse` (2c-2) |
+| Pulse every minute in the raw log | complete | `Daemon.takt`, entry `puls` |
+| Daemon stops writing → notification | complete | `kiaudit_mitteilung.py` (5 min.) |
+| Duration of an interruption | complete (2c-3) | `Daemon.ausfall_melden`: time since the last raw line, entry `ausfall`, INFO after a clean stop, HINWEIS after a crash |
+| Distinguish sleep from an outage | not needed | During sleep the daemon keeps running and does not restart; only real restarts are reported. |
+| Daily report shows whether monitoring was complete | complete (2c-3) | header line «Überwachung: lückenlos / mit Lücken: …» (monitoring: complete / with gaps: …) (`ueberwachung_text`). The report is still only produced on days with agent activity. |
 
-## 2. Dateirechte und Metadaten
+## 2. File permissions and metadata
 
-| Ereignis | Stand | Bemerkung |
+| Event | Status | Remark |
 |---|---|---|
-| `setmode` (chmod) | **fehlt** | Nicht abonniert (`ES_EREIGNISSE`). Wichtig für `chmod +x` auf Skripte und Rechte in `~/.ssh`. Erwartetes Volumen: mittel (git checkout, npm install, Builds). |
-| `setowner` (chown) | **fehlt** | Selten; als Benutzer kaum möglich, darum wenig Nutzen. |
-| `setflags` (chflags) | **fehlt** | Z.B. versteckte oder unveränderliche Dateien. Selten. |
-| `setextattr` | **fehlt** | Sehr häufig (Quarantäne, Spotlight, Finder, Herkunftsangaben). Hohes Volumen, kleiner Nutzen. `com.apple.quarantine` beim Browser-Download von Claude wird heute schon indirekt über den Start von `xattr` gesehen. |
-| Verfügbarkeit | **gemessen** | `eslogger --list-events` bietet alle vier auf macOS 27 an (`messungen.md`, Abschnitt 7). |
-| Kosten | **gemessen (kurz)** | 77 s: rund 230 `setmode`/min, fast alles `cfprefsd`; mit Time Machine über 1000 `setflags`/min. Keine Treffer auf heiklen Pfaden. eslogger filtert nicht nach Pfaden; der Daemon müsste vorfiltern (wie `modified:false`). |
+| `setmode` (chmod) | **missing** | Not subscribed (`ES_EREIGNISSE`). Important for `chmod +x` on scripts and permissions in `~/.ssh`. Expected volume: medium (git checkout, npm install, builds). |
+| `setowner` (chown) | **missing** | Rare; hardly possible as a user, so of little use. |
+| `setflags` (chflags) | **missing** | E.g. hidden or immutable files. Rare. |
+| `setextattr` | **missing** | Very frequent (quarantine, Spotlight, Finder, provenance). High volume, little use. `com.apple.quarantine` on Claude's browser downloads is already seen indirectly via the start of `xattr`. |
+| Availability | **measured** | `eslogger --list-events` offers all four on macOS 27 (`messungen.md`, section 7). |
+| Cost | **measured (briefly)** | 77 s: about 230 `setmode`/min, almost all `cfprefsd`; with Time Machine over 1000 `setflags`/min. No hits on sensitive paths. eslogger does not filter by path; the daemon would have to prefilter (like `modified:false`). |
 
-**Vorschlag:** `setmode` für heikle Pfade (u.a. `~/.ssh/`, `~/.aws/`, Shell-Profile, LaunchAgents) aufnehmen,
-`setowner` und `setflags` mit, `setextattr` nicht. Zuerst auf dem Mac 30 Minuten Alltag mit
-`eslogger setmode setowner setflags` aufnehmen und das Volumen in `messungen.md` festhalten. Aufwand klein bis
-mittel.
+**Proposal:** add `setmode` for sensitive paths (including `~/.ssh/`, `~/.aws/`, shell profiles, LaunchAgents),
+`setowner` and `setflags` along with it, not `setextattr`. First record 30 minutes of everyday use on the Mac with
+`eslogger setmode setowner setflags` and note the volume in `messungen.md`. Effort small to medium.
 
-## 3. Prozessattribution
+## 3. Process attribution
 
-| Thema | Stand | Beleg |
+| Topic | Status | Evidence |
 |---|---|---|
-| Prozessbaum aus `fork`/`exec`/`exit`, Vererbung des Agenten | vollständig | `Prozessbaum` |
-| PID-Wiederverwendung bei gesehenem `fork` | vollständig | `Prozessbaum.fork` ersetzt den alten Knoten |
-| Eigene Hilfsprozesse freigeben | vollständig | H1 |
-| Elternteil beim Start merken (Prozess fällt später an launchd) | vollständig | Felder `sp`, `sx`, `sa` |
-| Zuordnung über *responsible process* | vollständig | `zuordnen`, Schritt 2 |
-| PID-Wiederverwendung bei **verpasstem** `fork` oder `exit` | vollständig (2c-3, 2c-4) | Knoten tragen `pidversion`; `exec` erhöht sie (in den Aufnahmen gemessen: 13 von 13). Andere Version ohne `fork`/`exec` → neuer Knoten, seit 2c-4 nur, wenn auch Programm oder Elternprozess abweichen (fehlgeschlagener `exec` erhöht die Version auch). |
-| Claude Code (native) nicht als Claude Desktop | vollständig (2c-4) | Gleiche Team-ID; Desktop nur noch über Signing-ID oder App-Pfad, CLI-Label geht vor, Muster mit Signing-ID. |
-| Datei des Agenten umbenannt | vollständig (2c-4) | Urheber wandert zum neuen Namen, alter Name wird vergessen. |
-| Start über launchd (`open`, `launchctl submit`) | **fehlt** | Als Grenze dokumentiert. Gemessen (Dezember 2026): kein Feld zeigt auf den Aufrufer, nur die Zeit verbindet Aufruf und Folgeprozess (`messungen.md`, Abschnitt 6). |
-| Unsichere Zuordnung kennzeichnen | vollständig, ohne Zahlen | «Benutzer/claude-desktop?» (Computer Use), «unbekannt» mit HINWEIS «möglicher neuer Agent». Vertrauenswerte als Zahlen: **nicht sinnvoll**. |
+| Process tree from `fork`/`exec`/`exit`, inheritance of the agent | complete | `Prozessbaum` |
+| PID reuse with a seen `fork` | complete | `Prozessbaum.fork` replaces the old node |
+| Release own helper processes | complete | H1 |
+| Remember the parent at start (process later reparented to launchd) | complete | fields `sp`, `sx`, `sa` |
+| Attribution via the *responsible process* | complete | `zuordnen`, step 2 |
+| PID reuse with a **missed** `fork` or `exit` | complete (2c-3, 2c-4) | Nodes carry `pidversion`; `exec` increments it (measured in the recordings: 13 of 13). A different version without `fork`/`exec` → new node, since 2c-4 only if the program or parent process also differ (a failed `exec` also increments the version). |
+| Claude Code (native) not as Claude Desktop | complete (2c-4) | Same team ID; desktop only via signing ID or app path, the CLI label takes precedence, pattern with signing ID. |
+| Agent's file renamed | complete (2c-4) | The originator moves to the new name, the old name is forgotten. |
+| Start via launchd (`open`, `launchctl submit`) | **missing** | Documented as a limit. Measured (December 2026): no field points to the caller, only timing connects the call and the resulting process (`messungen.md`, section 6). |
+| Mark uncertain attribution | complete, without numbers | «Benutzer/claude-desktop?» (Computer Use), «unbekannt» (unknown) with HINWEIS «möglicher neuer Agent» (possible new agent). Confidence values as numbers: **not sensible**. |
 
-## 4. Integrität der Protokolle
+## 4. Log integrity
 
-| Thema | Stand |
+| Topic | Status |
 |---|---|
-| SHA-256-Kette pro Zeile, Verkettung über Tagesdateien | vollständig |
-| Prüfung (`kiaudit_pruefen.py`), unsauberes Ende, Aufbewahrungs-Anker | vollständig |
-| Kürzen der letzten Datei erkennen (Zustand nicht in der Datei) | vollständig |
-| Kopie ausserhalb des Macs (NAS-Syslog) | geplant (Phase 4) |
-| Lokale Signatur, Secure Enclave, signierte Checkpoints | nicht sinnvoll: schützt nicht gegen root auf demselben Mac |
+| SHA-256 chain per line, chained across daily files | complete |
+| Verification (`kiaudit_pruefen.py`), unclean shutdown, retention anchor | complete |
+| Detect truncation of the last file (state not in the file) | complete |
+| Copy outside the Mac (NAS syslog) | planned (phase 4) |
+| Local signature, Secure Enclave, signed checkpoints | not sensible: does not protect against root on the same Mac |
 
-## 5. Architektur
+## 5. Architecture
 
-| Thema | Stand |
+| Topic | Status |
 |---|---|
-| Lokal, keine Netzwerkverbindungen, nur Standardbibliothek | vollständig |
-| Netzwerk über LuLu, nicht in KIAudit | vollständig (bewusst) |
-| Privilege Separation | geplant (Ausblick) |
-| Santa für heikle Pfade | geplant (Ausblick) |
-| Dashboard, Visualisierung, Cloud, eigene Netzwerküberwachung | nicht sinnvoll für dieses Projekt |
-| Verhaltensregeln über mehrere Ereignisse | teilweise: Massenänderung, Massenlöschung, heikle Pfade, Persistenz, Dienst gestoppt. Weitere Korrelation erst nach dem Probebetrieb. |
+| Local, no network connections, standard library only | complete |
+| Network via LuLu, not in KIAudit | complete (deliberately) |
+| Privilege separation | planned (outlook) |
+| Santa for sensitive paths | planned (outlook) |
+| Dashboard, visualisation, cloud, own network monitoring | not sensible for this project |
+| Behaviour rules across several events | partial: mass change, mass deletion, sensitive paths, persistence, service stopped. Further correlation only after the trial run. |
 
 ## 6. Tests
 
-| Thema | Stand |
+| Topic | Status |
 |---|---|
-| Echte Aufnahmen, synthetische Kernfälle, 38 Audit- und Review-Fälle, Lasttest | vollständig |
-| PID-Wiederverwendung mit verpasstem `exit` | vollständig (2c-3, R4) |
-| Verstümmelte Ausgaben von `ps`, `lsof`, `launchctl` | vollständig (2c-3, R8) |
-| Doppelte `global_seq_num` | vollständig (2c-3, R5; vorher fälschlich «Zähler neu begonnen») |
-| Korrekturen aus Review 3 | vollständig (2c-4, R9–R15; jeder Fall scheitert gegen 2c-3) |
-| Lasttest ohne Vorfilter | fehlt |
-| Echter eslogger, Installer, Starter | geplant (Phase 3 und 6, nur auf dem Mac) |
+| Real recordings, synthetic core cases, 38 audit and review cases, load test | complete |
+| PID reuse with a missed `exit` | complete (2c-3, R4) |
+| Garbled output from `ps`, `lsof`, `launchctl` | complete (2c-3, R8) |
+| Duplicate `global_seq_num` | complete (2c-3, R5; previously wrongly «Zähler neu begonnen» (counter restarted)) |
+| Fixes from review 3 | complete (2c-4, R9–R15; each case fails against 2c-3) |
+| Load test without prefilter | missing |
+| Real eslogger, installer, starter | planned (phases 3 and 6, only on the Mac) |
 
-## Weitere Kleinigkeiten (2c-3)
+## Further small items (2c-3)
 
-- `fsync` beim atomaren Schreiben (`schreibe_text_atomar`, `schreibe_json_atomar`).
-- `codesign --verify --strict` für den Starter im Installer.
-- HINWEIS, wenn `WARNUNGEN.log` grösser als 20 MB wird.
+- `fsync` for atomic writes (`schreibe_text_atomar`, `schreibe_json_atomar`).
+- `codesign --verify --strict` for the starter in the installer.
+- HINWEIS when `WARNUNGEN.log` grows larger than 20 MB.
 
-## Korrekturen 2c-4 (dritte Runde)
+## Fixes in 2c-4 (third round)
 
-- Protokollordner: Prüfung auf Symlink, Besitzer, Austausch und Rechte des Elternordners (Daemon und Installer).
-- Absturz kurz nach Mitternacht ergibt keine falsche WARNUNG «Hash fehlt» mehr.
-- zsh-Transportdatei: muss dem Benutzer gehören und darf nur einen Namen haben (kein Hardlink).
-- Uhr beim Neustart zurückgestellt → HINWEIS statt keiner Meldung.
+- Log folder: check for symlink, owner, swapping and permissions of the parent folder (daemon and installer).
+- A crash shortly after midnight no longer produces a false WARNUNG «Hash fehlt» (hash missing).
+- zsh transport file: must belong to the user and may have only one name (no hard link).
+- Clock set back at restart → HINWEIS instead of no report.
 
-## Offen
+## Open
 
-1. **`setmode` für heikle Pfade** (Abschnitt 2): neuer Ereignistyp, darum vorerst nicht. Volumen kurz gemessen
-   (`messungen.md`, Abschnitt 7).
-2. **Lasttest ohne Vorfilter**, Zahl in `messungen.md`.
-3. **Messungen auf dem Mac** (launchd-Start, Signatur von Claude Code und `setmode`-Volumen sind seit Dezember 2026 gemessen) und Probebetrieb mit den
-   Kennzahlen. Gehört zu Phase 3 und 6.
-4. **NAS-Kopie** (Phase 4), **Privilege Separation** und **Santa** (Ausblick).
+1. **`setmode` for sensitive paths** (section 2): a new event type, so not for now. Volume briefly measured
+   (`messungen.md`, section 7).
+2. **Load test without prefilter**, figure in `messungen.md`.
+3. **Measurements on the Mac** (launchd start, signature of Claude Code and `setmode` volume have been measured
+   since December 2026) and trial run with the metrics. Belongs to phases 3 and 6.
+4. **NAS copy** (phase 4), **privilege separation** and **Santa** (outlook).

@@ -1,306 +1,321 @@
-# Architektur
+# Architecture
 
-Stand: Version 2c-6. Englische Kurzfassung im [README](../README.md).
+Status: version 2c-6. Short summary in the [README](../README.md).
 
-KIAudit protokolliert auf einem Mac, was KI-Agenten tun: Dateiänderungen, Programmstarts, Hintergrundobjekte,
-Änderungen an ihrer eigenen Konfiguration. Dazu kommen ein Inventar der Hintergrundprozesse und alle im Terminal
-eingegebenen Befehle. Grundlage ist Apples Endpoint Security über `/usr/bin/eslogger`.
+Code, comments and log output are in German. German terms that appear in logs or in `agenten.conf` are quoted
+verbatim, with a translation in parentheses where it helps. The log levels are `INFO`, `HINWEIS` (notice) and
+`WARNUNG` (warning).
 
-Grundsätze:
+KIAudit logs what AI agents do on a Mac: file changes, program starts, background items, changes to their own
+configuration. In addition it keeps an inventory of background processes and records all commands typed in the
+terminal. It is based on Apple's Endpoint Security via `/usr/bin/eslogger`.
 
-- Ein LaunchDaemon läuft als root. Kein Agent erhält root.
-- `/usr/bin/python3` von macOS (3.9), nur Standardbibliothek, keine Netzwerkverbindungen.
-- Nur protokollieren und warnen. KIAudit blockiert nichts und macht nichts rückgängig.
-- Keine Screenshots, keine Gesprächsinhalte.
+Principles:
 
-## Dateien und Orte
+- A LaunchDaemon runs as root. No agent gets root.
+- macOS's `/usr/bin/python3` (3.9), standard library only, no network connections.
+- Log and warn only. KIAudit blocks nothing and undoes nothing.
+- No screenshots, no conversation content.
 
-| Datei | Ort auf dem Mac | Rechte |
+## Files and locations
+
+| File | Location on the Mac | Permissions |
 |---|---|---|
-| `kiaudit-starter` (aus `kiaudit-starter.c`) | `/Library/Application Support/KIAudit/bin/` | root:wheel 0755, ad-hoc signiert |
+| `kiaudit-starter` (from `kiaudit-starter.c`) | `/Library/Application Support/KIAudit/bin/` | root:wheel 0755, ad-hoc signed |
 | `kiaudit_daemon.py`, `kiaudit_zusatz.py`, `kiaudit_pruefen.py`, `kiaudit_mitteilung.py` | `/Library/Application Support/KIAudit/bin/` | root:wheel 0644 |
-| `agenten.conf` (JSON), `kiaudit.zsh` (Hook) | `/Library/Application Support/KIAudit/` | root:wheel 0644 |
-| `zustand.json` (letzter Hash), `zusatz.json`, `inventar.json` | `/Library/Application Support/KIAudit/` | root 0600 |
+| `agenten.conf` (JSON), `kiaudit.zsh` (hook) | `/Library/Application Support/KIAudit/` | root:wheel 0644 |
+| `zustand.json` (last hash), `zusatz.json`, `inventar.json` | `/Library/Application Support/KIAudit/` | root 0600 |
 | `ch.kiaudit.daemon.plist` | `/Library/LaunchDaemons/` | root:wheel 0644 |
-| `ch.kiaudit.mitteilung.plist` (läuft als Benutzer) | `/Library/LaunchAgents/` | root:wheel 0644 |
-| Protokolle | `/Library/Logs/KIAudit/` | root:admin 0750/0640 |
-| Transportdatei des zsh-Hooks | `~/Library/Logs/KIAudit-zsh/befehle.tsv` | Benutzer, Ordner 0700 |
-| Zustand des Mitteilungsdienstes | `~/Library/Application Support/KIAudit-Mitteilung/stand.json` | Benutzer |
+| `ch.kiaudit.mitteilung.plist` (runs as the user) | `/Library/LaunchAgents/` | root:wheel 0644 |
+| Logs | `/Library/Logs/KIAudit/` | root:admin 0750/0640 |
+| Transport file of the zsh hook | `~/Library/Logs/KIAudit-zsh/befehle.tsv` | user, folder 0700 |
+| State of the notification service | `~/Library/Application Support/KIAudit-Mitteilung/stand.json` | user |
 
-Der Mitteilungsdienst liegt bewusst in `/Library/LaunchAgents/` und nicht in `~/Library/LaunchAgents/`: Dort
-könnte ihn jeder Prozess mit Benutzerrechten entfernen.
+The notification service deliberately lives in `/Library/LaunchAgents/` and not in `~/Library/LaunchAgents/`:
+there, any process with user rights could remove it.
 
-## Start und Festplattenvollzugriff
+## Startup and Full Disk Access
 
 `launchd` → `kiaudit-starter` → `/usr/bin/python3 -I -B kiaudit_daemon.py` → `/usr/bin/eslogger`
 
-eslogger verlangt Festplattenvollzugriff für den verantwortlichen Prozess. Das ist `kiaudit-starter`, ein kleines
-C-Programm, das nur den Daemon startet, Signale weiterleitet und selbst weiterläuft. So erhält nur dieses
-Programm Festplattenvollzugriff und nicht `python3`, mit dem jedes beliebige Skript laufen könnte. Die
-Ad-hoc-Signatur hängt am Programminhalt. `installieren.sh` baut den Starter darum nur neu, wenn sich
-`kiaudit-starter.c` geändert hat, sonst müsste der Festplattenvollzugriff neu erteilt werden.
+eslogger requires Full Disk Access for the responsible process. That is `kiaudit-starter`, a small C program that
+only starts the daemon, forwards signals and keeps running itself. This way only this program gets Full Disk
+Access, and not `python3`, which could run any script at all. The ad-hoc signature depends on the program's
+content. `installieren.sh` therefore only rebuilds the starter if `kiaudit-starter.c` has changed; otherwise Full
+Disk Access would have to be granted again.
 
-## Ablauf im Daemon
+## Processing in the daemon
 
-1. eslogger abonniert `create`, `rename`, `unlink`, `close`, `clone`, `copyfile`, `link`, `truncate`, `exec`,
-   `fork`, `exit`, `btm_launch_item_add/remove`, `tcc_modify` (nur die, die `eslogger --list-events` kennt).
-2. Vorfilter ohne JSON-Parsing: Zeilen mit `"modified":false` (rund 90 % des Stroms) werden nur gezählt.
-   `global_seq_num` wird vorher per Regex gelesen, die Lückenprüfung umfasst also den ganzen Strom.
-3. `fork`/`exit` pflegen einen Prozessbaum im Speicher. Beim Start wird er aus `ps` und libproc gefüllt. Jeder
-   Knoten merkt sich den Elternprozess beim Start und dessen Agenten, auch wenn der Prozess später an launchd fällt.
-   Jeder Knoten trägt die `pidversion` aus dem `audit_token` (2c-3). `exec` erhöht sie (gemessen). Kommt ein
-   Ereignis mit bekannter pid, aber anderer Version, ohne dass `fork` oder `exec` gesehen wurde (nach einer Lücke),
-   gilt es als neuer Prozess und erbt nicht das Agenten-Label des alten. Seit 2c-4 nur noch, wenn auch Programm oder
-   Elternprozess abweichen (Elternprozess seit 2c-5 über `original_ppid`, das beim Wechsel zu launchd gleich bleibt;
-   fehlt es, über `ppid`): Ein fehlgeschlagener oder abgelehnter `exec` erhöht die Version ebenfalls, ohne
-   Ereignis (Apple-Forum, Thread 759939). Gezählt wird jeder Versionswechsel.
-4. Eigene Prozesse (Daemon, eslogger, `ps`/`lsof`/`launchctl` des Inventars und deren Kinder) werden verworfen.
-   Endet ein solcher Prozess, wird seine pid wieder freigegeben (2c, Befund H1).
-5. Zuordnung pro Ereignis, in dieser Reihenfolge:
-   1. der Prozess selbst passt auf ein Agentenprofil (ein erkannter CLI-Agent geht einer Desktop-App vor, 2c-4),
-   2. der *responsible process* passt (so wird Claudes Linux-VM erkannt),
-   3. ein Vorfahre im Prozessbaum ist ein Agent (CLI-Agent oder Desktop-App, Quelle «Kindprozess»),
-   4. sonst «Benutzer» (Quelle «Terminal», wenn der responsible process eine Terminal-App ist).
-6. Behalten werden: alles von Agenten; Programmstarts unter Terminal; Schreibzugriffe des Benutzers auf heikle
-   Pfade; Löschen oder Umbenennen von Dateien, die ein Agent geschrieben hat; Hintergrundobjekte; TCC-Änderungen;
-   Zugriffe fremder Prozesse auf KIAudits eigene Dateien (immer WARNUNG). Der Rest wird verworfen.
-7. Hauptschleife: alle 2 s Hook-Datei abholen; der Inventar-Thread liefert alle 15 Min. eine Aufnahme; in jedem
-   Takt zsh-Abgleich, einmal pro Tag Aufbewahrung, ab 20:00 Tagesbericht.
+1. eslogger subscribes to `create`, `rename`, `unlink`, `close`, `clone`, `copyfile`, `link`, `truncate`, `exec`,
+   `fork`, `exit`, `btm_launch_item_add/remove`, `tcc_modify` (only those that `eslogger --list-events` knows).
+2. Prefilter without JSON parsing: lines with `"modified":false` (about 90 % of the stream) are only counted.
+   `global_seq_num` is read beforehand with a regex, so the gap check covers the whole stream.
+3. `fork`/`exit` maintain a process tree in memory. At startup it is filled from `ps` and libproc. Each node
+   remembers its parent at start and that parent's agent, even if the process is later reparented to launchd.
+   Each node carries the `pidversion` from the `audit_token` (2c-3). `exec` increments it (measured). If an event
+   arrives with a known pid but a different version, without a `fork` or `exec` having been seen (after a gap), it
+   counts as a new process and does not inherit the agent label of the old one. Since 2c-4 only if the program or
+   the parent process also differ (parent process since 2c-5 via `original_ppid`, which stays the same when the
+   process is reparented to launchd; if it is missing, via `ppid`): a failed or rejected `exec` also increments
+   the version, without an event (Apple forum, thread 759939). Every version change is counted.
+4. Own processes (daemon, eslogger, the inventory's `ps`/`lsof`/`launchctl` and their children) are discarded.
+   When such a process ends, its pid is released again (2c, finding H1).
+5. Attribution per event, in this order:
+   1. the process itself matches an agent profile (a recognised CLI agent takes precedence over a desktop app, 2c-4),
+   2. the *responsible process* matches (this is how Claude's Linux VM is recognised),
+   3. an ancestor in the process tree is an agent (CLI agent or desktop app, source «Kindprozess» (child process)),
+   4. otherwise «Benutzer» (user) (source «Terminal» if the responsible process is a terminal app).
+6. Kept are: everything from agents; program starts under a terminal; writes by the user to sensitive paths;
+   deleting or renaming files that an agent wrote; background items; TCC changes; access by other processes to
+   KIAudit's own files (always WARNUNG). The rest is discarded.
+7. Main loop: fetch the hook file every 2 s; the inventory thread delivers a snapshot every 15 min.; on every tick
+   the zsh matching, once a day retention, from 20:00 the daily report.
 
-## Agentenprofile (`agenten.conf`)
+## Agent profiles (`agenten.conf`)
 
-Klassen:
+Classes:
 
-- **desktop**: Desktop-App, erkannt an signing_id oder App-Pfad. Mehrere Schreibwege möglich. Die team_id zählt
-  seit 2c-4 nicht mehr (Feld `team_ids` bleibt als Angabe im Profil): Anthropic signiert Claude Desktop und Claude Code mit derselben Team-ID
-  `Q6L2SF6YDW`. Claude Code hat die Signing-ID `com.anthropic.claude-code` (laut Rückmeldungen, lokal noch nicht
-  gemessen) und ein eigenes Muster im Profil `claude-code`.
-- **cli**: CLI-Agent, erkannt an exec-Mustern (Programm und Argumente, z.B. `node …/@google/gemini-cli`).
-  Das Agenten-Label vererbt sich im Prozessbaum an alle Kinder. Ein Muster kann `programm_regex`, `arg_regex`,
-  `signing_ids` und `team_ids` enthalten; alle angegebenen Teile müssen passen (2c-2). ES meldet beim `exec` den
-  aufgelösten Pfad, also bei Claude Code aus dem nativen Installer `~/.local/share/claude/versions/<Version>` statt
+- **desktop**: desktop app, recognised by signing_id or app path. Several write paths possible. The team_id no
+  longer counts since 2c-4 (the field `team_ids` remains in the profile as information): Anthropic signs Claude
+  Desktop and Claude Code with the same team ID `Q6L2SF6YDW`. Claude Code has the signing ID
+  `com.anthropic.claude-code` (according to feedback, not yet measured locally) and its own pattern in the profile
+  `claude-code`.
+- **cli**: CLI agent, recognised by exec patterns (program and arguments, e.g. `node …/@google/gemini-cli`).
+  The agent label is inherited by all children in the process tree. A pattern can contain `programm_regex`,
+  `arg_regex`, `signing_ids` and `team_ids`; all given parts must match (2c-2). On `exec`, ES reports the resolved
+  path, so for Claude Code from the native installer `~/.local/share/claude/versions/<version>` instead of
   `~/.local/bin/claude`.
-- **modellserver**: lokaler Modellserver, nur im Inventar.
+- **modellserver** (model server): local model server, inventory only.
 
-Mitgeliefert: `claude-desktop`, `github-copilot` (nur Erkennung), `claude-code`, `gemini-cli`, `codex`,
-`copilot-cli`, `aider`, `ollama`. Ein neuer Agent ist ein neuer Eintrag.
+Shipped: `claude-desktop`, `github-copilot` (detection only), `claude-code`, `gemini-cli`, `codex`,
+`copilot-cli`, `aider`, `ollama`. A new agent is a new entry.
 
-Pro Profil:
+Per profile:
 
-- `eigenbetrieb_pfade`: Caches, Einstellungen, Logs der App. Nur gezählt (eine Summenzeile pro Minute im
-  Rohprotokoll), nicht einzeln protokolliert.
-- `beobachten_pfade` (2c, H3): Pfade innerhalb des Eigenbetriebs, die trotzdem als HINWEIS gemeldet werden, z.B.
-  `claude_desktop_config.json` (MCP-Server) und `Claude Extensions/`.
-- `konfig`: Konfigurationsdateien und -ordner fürs Inventar. Bei JSON mit `json_schluessel` werden nur diese
-  Schlüssel verglichen und nur Namen angezeigt (z.B. MCP-Server-Namen, ohne Argumente und Token).
+- `eigenbetrieb_pfade` (the app's own housekeeping): caches, settings, logs of the app. Only counted (one summary
+  line per minute in the raw log), not logged individually.
+- `beobachten_pfade` (paths to watch, 2c, H3): paths inside the housekeeping area that are still reported as
+  HINWEIS, e.g. `claude_desktop_config.json` (MCP servers) and `Claude Extensions/`.
+- `konfig`: configuration files and folders for the inventory. For JSON with `json_schluessel` only these keys
+  are compared and only names are shown (e.g. MCP server names, without arguments and tokens).
 
-Agenten im Browser oder in einem Editor lassen sich nicht vom Benutzer trennen und erscheinen als Browser bzw.
-Editor.
+Agents in a browser or in an editor cannot be separated from the user and appear as browser or editor.
 
-### Schreibwege von Claude Desktop
+### Write paths of Claude Desktop
 
-Gemessen in den Aufnahmen aus [messungen.md](messungen.md):
+Measured in the recordings from [messungen.md](messungen.md):
 
-| Schreibweg | Erkennung |
+| Write path | Detection |
 |---|---|
-| Shell | Prozess `com.apple.Virtualization.VirtualMachine`, ppid 1, responsible process = Claude.app |
-| Browser-Download | Claude.app selbst, Temp-Datei `.Q6L2SF6YDW.com.anthropic.claudefordesktop.<6 Zeichen>` |
-| App (atomar) | Claude.app, Temp-Datei `.Q6L2SF6YDW.com.anthropic.claudefordesktop.<Name>.<6 Zeichen>` (2c) |
-| Rückkopie | Claude.app, Temp-Datei `.<name>.<pid>.<6 Zeichen>.tmp` + rename |
-| Kindprozess | über den Prozessbaum (Claude startet Kinder über `Contents/Helpers/disclaimer`, z.B. lokale MCP-Server) |
-| App | alles andere von Claude.app |
+| Shell | process `com.apple.Virtualization.VirtualMachine`, ppid 1, responsible process = Claude.app |
+| Browser download | Claude.app itself, temp file `.Q6L2SF6YDW.com.anthropic.claudefordesktop.<6 characters>` |
+| App (atomic) | Claude.app, temp file `.Q6L2SF6YDW.com.anthropic.claudefordesktop.<name>.<6 characters>` (2c) |
+| Copy back | Claude.app, temp file `.<name>.<pid>.<6 characters>.tmp` + rename |
+| Child process | via the process tree (Claude starts children via `Contents/Helpers/disclaimer`, e.g. local MCP servers) |
+| App | everything else from Claude.app |
 
-Atomares Schreiben (Temp-Datei + rename) wird im lesbaren Protokoll zu einer Zeile zusammengefasst.
+In the logs the write paths appear under their German names: `Shell`, `Browser-Download`, `App (atomar)`,
+`Rückkopie`, `Kindprozess`, `App`.
+
+Atomic writes (temp file + rename) are combined into one line in the readable log.
 
 ## Computer Use
 
-Schreibt eine von Claude gesteuerte App (z.B. TextEdit), sieht macOS nur die App. Ein direkter Bezug zu Claude
-fehlt im Ereignis. KIAudit arbeitet darum mit einem Zeitfenster:
+When an app controlled by Claude (e.g. TextEdit) writes, macOS only sees the app. The event contains no direct
+link to Claude. KIAudit therefore works with a time window:
 
-- Signal: Claude startet `Claude.app/Contents/Helpers/app-cu-helper`. Fenster = Laufzeit des Helfers + 120 s.
-- Im Fenster werden Dateien, die GUI-Apps im Home (ausserhalb `~/Library`) schreiben, App-Starts,
-  Programmstarts im Terminal und eingegebene Befehle als «Benutzer/claude-desktop?» markiert.
-- Grenze: Aktionen vor dem Start des Helfers fallen nicht ins Fenster.
+- Signal: Claude starts `Claude.app/Contents/Helpers/app-cu-helper`. Window = run time of the helper + 120 s.
+- Within the window, files that GUI apps write in the home folder (outside `~/Library`), app starts, program
+  starts in the terminal and typed commands are marked as «Benutzer/claude-desktop?» (user or claude-desktop?).
+- Limit: actions before the helper starts do not fall into the window.
 
-## Lesbare Protokolle
+## Readable logs
 
-Einheitliches Zeilenformat:
+Uniform line format:
 
 ```
 Zeit | Stufe | Agent | Quelle | Aktion | Ziel | ID
 2026-11-16 12:07:37 | INFO | claude-desktop | Browser-Download | heruntergeladen | ~/Downloads/Hello-World-master.zip | #13163
 ```
 
-Stufen: INFO, HINWEIS, WARNUNG. ID = `#global_seq_num` oder ein Bereich.
+The column names mean: time | level | agent | source | action | target | ID.
+
+Levels: INFO, HINWEIS (notice), WARNUNG (warning). ID = `#global_seq_num` or a range.
 
 ```
 /Library/Logs/KIAudit/
-  WARNUNGEN.log                 alle WARNUNG-Zeilen, fortlaufend
-  agenten/<name>/JJJJ-MM-TT.log pro Agent, pro Minute zusammengefasst
-  terminal/JJJJ-MM-TT.log       eingegebene Befehle und Programmstarts unter Terminal
-  hintergrund/AKTUELL.md        Inventar, aktueller Stand
-  hintergrund/verlauf.log       Änderungen am Inventar
-  system/JJJJ-MM-TT.log         Daemon, Lücken, heikle Pfade, Computer Use
-  tagesbericht/JJJJ-MM-TT.md    Tagesbericht
-  roh/JJJJ-MM-TT.jsonl          Rohprotokoll mit Hash-Kette
+  WARNUNGEN.log                 all WARNUNG lines, continuous
+  agenten/<name>/JJJJ-MM-TT.log per agent, summarised per minute
+  terminal/JJJJ-MM-TT.log       typed commands and program starts under a terminal
+  hintergrund/AKTUELL.md        inventory, current state
+  hintergrund/verlauf.log       changes to the inventory
+  system/JJJJ-MM-TT.log         daemon, gaps, sensitive paths, Computer Use
+  tagesbericht/JJJJ-MM-TT.md    daily report
+  roh/JJJJ-MM-TT.jsonl          raw log with hash chain
 ```
 
-Agentenzeilen werden pro Minute gepuffert: atomares Schreiben → eine Zeile, Sammelzeilen ab 20 Dateien pro
-Ordner und Minute, liegengebliebene Temp-Dateien als «angelegt». Passwörter und Token in Befehlszeilen werden durch
-`[ENTFERNT]` ersetzt (Regeln in `argumente_entfernen_regex`).
+(`JJJJ-MM-TT` = `YYYY-MM-DD`.)
 
-## Rohprotokoll und Hash-Kette
+Agent lines are buffered per minute: atomic write → one line, summary lines from 20 files per folder and minute,
+leftover temp files as «angelegt» (created). Passwords and tokens in command lines are replaced by `[ENTFERNT]`
+(removed) (rules in `argumente_entfernen_regex`).
 
-`roh/JJJJ-MM-TT.jsonl` (Lokaldatum), gekürzte Felder. Jede Zeile trägt `h = sha256(h der Vorzeile + Zeile ohne h)`.
-Die Kopfzeile jeder Datei verweist auf den letzten Hash der Vordatei. Dateien älter als gestern werden mit gzip
-gepackt. `kiaudit_pruefen.py` prüft die ganze Kette.
+## Raw log and hash chain
 
-Unsauberes Ende (2c, M4): Der Zustand wird jede Minute gesichert. Liegt der gesicherte Hash nach einem Absturz
-weiter vorne in derselben Datei, meldet der Daemon einen HINWEIS «nicht sauber beendet» statt einer WARNUNG. Eine
-halb geschriebene letzte Zeile wird abgeschlossen, und es folgt ein Eintrag `abbruch`. `kiaudit_pruefen.py`
-akzeptiert genau dieses Muster.
+`roh/JJJJ-MM-TT.jsonl` (local date), abbreviated fields. Each line carries
+`h = sha256(h of the previous line + line without h)`. The header line of each file refers to the last hash of the
+previous file. Files older than yesterday are compressed with gzip. `kiaudit_pruefen.py` checks the whole chain.
 
-Die Hash-Kette zeigt nachträgliche Änderungen. Sie verhindert sie nicht: Wer root hat, kann die Kette neu
-berechnen. Echten Schutz bringt erst eine Kopie ausserhalb des Macs (z.B. Syslog an ein NAS, noch nicht gebaut).
+Unclean shutdown (2c, M4): the state is saved every minute. If, after a crash, the saved hash is found further up
+in the same file, the daemon reports a HINWEIS «nicht sauber beendet» (not shut down cleanly) instead of a
+WARNUNG. A half-written last line is completed and followed by an entry `abbruch` (abort). `kiaudit_pruefen.py`
+accepts exactly this pattern.
 
-## Wächter
+The hash chain shows later modifications. It does not prevent them: whoever has root can recompute the chain.
+Real protection only comes from a copy outside the Mac (e.g. syslog to a NAS, not built yet).
 
-- Lücke in `global_seq_num` → WARNUNG; Zähler-Neubeginn → HINWEIS; dieselbe Nummer zweimal → nur gezählt
-  (`seq_doppelt`, 2c-3); eslogger endet → WARNUNG und Neustart.
-- Neustart des Daemons nach mehr als 2 Min. ohne Rohzeile → «Überwachung unterbrochen: X Min.» (2c-3), INFO nach
-  sauberem Stopp (Mac aus, Daemon angehalten), HINWEIS nach Absturz. Der Ruhezustand löst das nicht aus, weil der
-  Daemon dabei weiterläuft.
-- `WARNUNGEN.log` grösser als `warnungen_log_hinweis_mb` (20 MB) → HINWEIS, einmal pro Tag (2c-3).
-- Letzte Rohzeile liegt beim Start mehr als 2 Min. in der Zukunft → HINWEIS «Uhr zurückgestellt?» (2c-4).
-- Protokollordner beim Start und alle 10 Min. geprüft (2c-4): kein Symlink, root-eigen, seit dem Start derselbe
-  Ordner, Elternordner root-eigen und nicht für Gruppe oder andere beschreibbar. Sonst WARNUNG, einmal pro Tag. Der
-  Installer bricht im gleichen Fall ab. Unter macOS ist `/Library/Logs` `root:wheel 755`.
-- 100 Ereignisse ohne `global_seq_num` in Folge → WARNUNG «Lückenprüfung ausgesetzt» (2c, M6).
-- Massenänderung ≥ 500 pro Minute, Massenlöschung ≥ 50 pro Minute und Agent → WARNUNG.
-- Agent schreibt einen heiklen Pfad → WARNUNG (eine pro Agent, Bereich und Minute, 2c) oder registriert ein
-  Hintergrundobjekt → WARNUNG.
-- `launchctl bootout/unload/disable/remove/kill/stop` mit «kiaudit» im Befehl → WARNUNG (2c, M1).
-- Speicher: gesamt > 2 GB oder Rohprotokoll heute > 200 MB → WARNUNG; ein Ereignistyp > 10× Mittel → HINWEIS.
-- Programm mit KI-Merkmal (Team-ID oder Name), aber ohne Profil → HINWEIS «möglicher neuer Agent».
-- «Interner Fehler» höchstens 5× pro Stunde als WARNUNG, der Rest wird gezählt (2c, M3).
-- Warteschlange zwischen eslogger und Auswertung zur Hälfte voll → HINWEIS «Rückstau» (höchstens einmal pro
-  Stunde, 2c-2).
+## Watchdogs
 
-## Kennzahlen (2c-2)
+- Gap in `global_seq_num` → WARNUNG; counter restart → HINWEIS; the same number twice → only counted
+  (`seq_doppelt`, 2c-3); eslogger ends → WARNUNG and restart.
+- Restart of the daemon after more than 2 min. without a raw line → «Überwachung unterbrochen: X Min.»
+  (monitoring interrupted: X min., 2c-3), INFO after a clean stop (Mac off, daemon stopped), HINWEIS after a crash.
+  Sleep does not trigger this, because the daemon keeps running during sleep.
+- `WARNUNGEN.log` larger than `warnungen_log_hinweis_mb` (20 MB) → HINWEIS, once a day (2c-3).
+- At startup the last raw line lies more than 2 min. in the future → HINWEIS «Uhr zurückgestellt?» (clock set
+  back?, 2c-4).
+- Log folder checked at startup and every 10 min. (2c-4): not a symlink, owned by root, the same folder since
+  startup, parent folder owned by root and not writable by group or others. Otherwise WARNUNG, once a day. The
+  installer aborts in the same case. On macOS `/Library/Logs` is `root:wheel 755`.
+- 100 events in a row without `global_seq_num` → WARNUNG «Lückenprüfung ausgesetzt» (gap check suspended, 2c, M6).
+- Mass change ≥ 500 per minute, mass deletion ≥ 50 per minute and agent → WARNUNG.
+- An agent writes to a sensitive path → WARNUNG (one per agent, area and minute, 2c) or registers a background
+  item → WARNUNG.
+- `launchctl bootout/unload/disable/remove/kill/stop` with «kiaudit» in the command → WARNUNG (2c, M1).
+- Storage: total > 2 GB or today's raw log > 200 MB → WARNUNG; one event type > 10× average → HINWEIS.
+- Program with an AI characteristic (team ID or name) but without a profile → HINWEIS «möglicher neuer Agent»
+  (possible new agent).
+- «Interner Fehler» (internal error) at most 5× per hour as WARNUNG, the rest is counted (2c, M3).
+- Queue between eslogger and processing half full → HINWEIS «Rückstau» (backlog) (at most once per hour, 2c-2).
 
-Alle 10 Minuten schreibt der Daemon einen Eintrag `kennzahlen` ins Rohprotokoll, einmal pro Stunde eine Zeile ins
-Systemprotokoll:
+## Metrics (2c-2)
 
-| Feld | Bedeutung |
+Every 10 minutes the daemon writes an entry `kennzahlen` (metrics) to the raw log, and once per hour a line to the
+system log:
+
+| Field | Meaning |
 |---|---|
-| `ereignisse_10min` | gelesene ES-Ereignisse in den letzten 10 Minuten, inklusive Vorfilter |
-| `gelesen`, `behalten` | Summen seit dem Start |
-| `luecke_ereignisse` | Summe der fehlenden `global_seq_num` seit dem Start |
-| `baum`, `agent_pfade`, `zsh_offen`, `zsh_es` | Grösse der Strukturen im Speicher |
-| `versionswechsel` | Ereignisse mit anderer `pidversion` ohne `fork`/`exec` (2c-3) |
-| `prozess_ersetzt` | davon als anderer Prozess behandelt, weil auch Programm oder Elternprozess abweichen (2c-4) |
-| `rss_max_mb`, `cpu_s` | höchster Speicherbedarf und verbrauchte CPU-Zeit des Daemons (nur live) |
-| `warteschlange` | Zeilen, die auf die Auswertung warten (nur live, höchstens 20'000) |
+| `ereignisse_10min` | ES events read in the last 10 minutes, including the prefilter |
+| `gelesen`, `behalten` | totals read and kept since startup |
+| `luecke_ereignisse` | total of missing `global_seq_num` since startup |
+| `baum`, `agent_pfade`, `zsh_offen`, `zsh_es` | size of the structures in memory |
+| `versionswechsel` | events with a different `pidversion` without `fork`/`exec` (2c-3) |
+| `prozess_ersetzt` | of these, treated as a different process because the program or parent process also differ (2c-4) |
+| `rss_max_mb`, `cpu_s` | peak memory and CPU time used by the daemon (live only) |
+| `warteschlange` | lines waiting for processing (live only, at most 20,000) |
 
-Damit lässt sich im Probebetrieb prüfen, ob Speicher und Last stabil bleiben und ob Lücken mit Lastspitzen
-zusammenfallen. `tests/lasttest.py` prüft Durchsatz und Grösse des Prozessbaums mit einem künstlichen Strom.
+This makes it possible to check during the trial run whether memory and load stay stable and whether gaps coincide
+with load peaks. `tests/lasttest.py` checks throughput and the size of the process tree with an artificial stream.
 
-## Inventar (alle 15 Min.)
+## Inventory (every 15 min.)
 
-Ein Thread sammelt nur (`ps`, `lsof` für TCP-LISTEN und UDP, `launchctl list` für System und Benutzer, Dateien).
-Ausgewertet wird in der Hauptschleife, weil dafür der Prozessbaum nötig ist.
+A thread only collects (`ps`, `lsof` for TCP LISTEN and UDP, `launchctl list` for system and user, files).
+Evaluation happens in the main loop, because it needs the process tree.
 
-- Abgekoppelte Prozesse (ppid 1, ohne Systempfade), Prozesse von Agenten (ohne App-Helfer, z.B. MCP-Server),
-  lauschende Ports, launchd-Dateien, Agenten-Konfiguration, geöffnete Apps.
-- Starter: launchd-Label, sonst der Elternprozess beim Start, sonst «abgekoppelt, Starter unbekannt».
-- Konfigurationsordner: Anzahl, Grösse, neueste Datei und neu die Namen der ersten Ebene (2c, H3). Eine neue
-  Desktop-Extension erscheint so als «Konfiguration geändert (neu: …)».
-- Mitteilungsdienst-Wächter (2c, M1): Läuft das Dock (grafische Sitzung), aber kein `kiaudit_mitteilung.py`,
-  folgt eine WARNUNG.
-- Änderungen → `verlauf.log`, Stand → `AKTUELL.md`.
+- Detached processes (ppid 1, excluding system paths), agent processes (excluding app helpers, e.g. MCP servers),
+  listening ports, launchd files, agent configuration, open apps.
+- Launcher: launchd label, otherwise the parent process at start, otherwise «abgekoppelt, Starter unbekannt»
+  (detached, launcher unknown).
+- Configuration folders: count, size, newest file and now the names of the first level (2c, H3). A new desktop
+  extension thus appears as «Konfiguration geändert (neu: …)» (configuration changed (new: …)).
+- Notification service watchdog (2c, M1): if the Dock is running (graphical session) but no
+  `kiaudit_mitteilung.py`, a WARNUNG follows.
+- Changes → `verlauf.log`, state → `AKTUELL.md`.
 
-## zsh-Hook und Abgleich
+## zsh hook and matching
 
-- Der Daemon liest die Transportdatei relativ zum geöffneten Ordner (`dir_fd`, 2c-2): Der Ordner wird einmal
-  ohne Symlink geöffnet und sein Besitzer geprüft, Umbenennen, Lesen und Löschen laufen danach über diesen
-  Deskriptor. Ein später eingeschmuggelter Symlink wirkt nicht mehr auf fremde Ordner.
-- Der Hook liegt root-eigen in `/Library/Application Support/KIAudit/kiaudit.zsh` und wird aus `~/.zshrc`
-  eingebunden. Er startet keine externen Programme, damit er selbst keine Programmstarts erzeugt.
-- Pro Befehl zwei Zeilen: B (Nummer, Art des ersten Worts, Ordner, Befehl wie eingegeben) und E (Exit-Code).
-- Der Daemon ordnet die ES-Programmstarts unter Terminal den eingegebenen Befehlen zu. Eine Zeile pro Befehl, z.B.
-  `eingegeben (Exit 0, 6.0 s, ES: 31 Programme (make, cc))`.
-- HINWEIS bei: externem Befehl ohne Programmstart, Befehl während Computer Use, Login-Shell ohne Hook, Shell,
-  deren Hook verstummt ist.
-- Grenze: Jeder Prozess mit Benutzerrechten kann Zeilen in die Transportdatei schreiben oder den Hook abschalten.
-  Massgebend bleibt Endpoint Security; der Hook liefert den Wortlaut und zeigt Abweichungen.
+- The daemon reads the transport file relative to the opened folder (`dir_fd`, 2c-2): the folder is opened once
+  without following symlinks and its owner is checked; renaming, reading and deleting then go through this
+  descriptor. A symlink smuggled in later no longer affects other folders.
+- The hook is owned by root in `/Library/Application Support/KIAudit/kiaudit.zsh` and is sourced from `~/.zshrc`.
+  It starts no external programs, so that it does not create program starts itself.
+- Two lines per command: B (number, kind of the first word, folder, command as typed) and E (exit code).
+- The daemon matches the ES program starts under a terminal to the typed commands. One line per command, e.g.
+  `eingegeben (Exit 0, 6.0 s, ES: 31 Programme (make, cc))` (typed (exit 0, 6.0 s, ES: 31 programs (make, cc))).
+- HINWEIS on: an external command without a program start, a command during Computer Use, a login shell without
+  the hook, a shell whose hook has gone silent.
+- Limit: any process with user rights can write lines to the transport file or switch off the hook. Endpoint
+  Security remains authoritative; the hook provides the exact wording and shows discrepancies.
 
-## Tagesbericht und Mitteilungen
+## Daily report and notifications
 
-- Tagesbericht täglich ab 20:00 (nachgeholt, wenn der Mac schlief), nur an Tagen mit Agenten-Aktivität.
-- Kopfzeile «Überwachung» (2c-3): «lückenlos» oder «mit Lücken: …» (Lücken mit Anzahl fehlender Ereignisse,
-  Unterbrechungen nach Absturz, eslogger-Neustarts, ausgesetzte Lückenprüfung). Zeiten, in denen der Mac aus war,
-  stehen in Klammern und gelten nicht als Lücke. Bei Lücken steht das auch in der Kurzfassung der Mitteilung.
-- `kiaudit_mitteilung.py` läuft als Benutzer: neue Warnungen (gebündelt, höchstens jede Minute), neuer
-  Tagesbericht, Daemon schreibt seit 5 Min. nicht mehr. Über `terminal-notifier`, sonst `osascript`.
-  Der Zustand wird nur bei Änderung gespeichert (2c, L3).
+- Daily report every day from 20:00 (caught up if the Mac was asleep), only on days with agent activity.
+- Header line «Überwachung» (monitoring, 2c-3): «lückenlos» (complete) or «mit Lücken: …» (with gaps: …) (gaps
+  with the number of missing events, interruptions after a crash, eslogger restarts, suspended gap check). Times
+  when the Mac was off are shown in brackets and do not count as a gap. If there are gaps, this also appears in the
+  summary of the notification.
+- `kiaudit_mitteilung.py` runs as the user: new warnings (bundled, at most every minute), new daily report, daemon
+  has not written for 5 min. Via `terminal-notifier`, otherwise `osascript`. The state is only saved when it
+  changes (2c, L3).
 
-## Aufbewahrung
+## Retention
 
-Rohprotokoll 90 Tage, lesbare Tagesdateien 365 Tage, `WARNUNGEN.log` unbegrenzt. Vor dem Löschen alter
-Rohdateien hält der Daemon deren letzten Hash im Eintrag `aufbewahrung` fest und sichert ihn (2c, L1). So bleibt
-die Kette prüfbar, auch wenn der Daemon beim Löschen abbricht.
+Raw log 90 days, readable daily files 365 days, `WARNUNGEN.log` unlimited. Before deleting old raw files, the daemon
+records their last hash in the entry `aufbewahrung` (retention) and saves it (2c, L1). This keeps the chain
+verifiable even if the daemon aborts while deleting.
 
 ## Installation
 
 `installieren.sh` (2c, H2):
 
-1. Kopiert alle Dateien in einen Ordner unter `/private/var/root`, in den nur root schreiben kann.
-2. Prüft sie dort gegen `PRUEFSUMMEN.sha256` und zeigt die Prüfsumme dieser Datei. Sie wird mit einer
-   unabhängigen Quelle verglichen (README auf GitHub oder `--pruefsumme <wert>`).
-3. Installiert nur aus dieser geprüften Kopie. Was danach im Quellordner geändert wird, hat keine Wirkung.
+1. Copies all files into a folder under `/private/var/root` that only root can write to.
+2. Checks them there against `PRUEFSUMMEN.sha256` and shows the checksum of this file. It is compared with an
+   independent source (README on GitHub or `--pruefsumme <value>`).
+3. Installs only from this verified copy. Whatever is changed in the source folder afterwards has no effect.
 
-Danach Schritt für Schritt mit Erklärung: Voraussetzungen, Ordner, Starter, Dateien, Hook-Zeile in `~/.zshrc`,
-Festplattenvollzugriff (von Hand), Daemon, Mitteilungsdienst, Prüfung der Hash-Kette. `--nur-pruefen` ändert nichts.
+Then step by step with explanations: prerequisites, folders, starter, files, hook line in `~/.zshrc`, Full Disk
+Access (by hand), daemon, notification service, check of the hash chain. `--nur-pruefen` (check only) changes
+nothing.
 
-`deinstallieren.sh` entfernt alles und sichert dabei den letzten Hash zu den Protokollen, falls sie bleiben (2c, L7).
+`deinstallieren.sh` removes everything and saves the last hash next to the logs, in case they are kept (2c, L7).
 
-## Grenzen
+## Limits
 
-- Was Claude in seiner Linux-VM ausführt (Befehle, Netzwerk), ist für macOS unsichtbar. Sichtbar sind nur
-  Dateiänderungen in freigegebenen Ordnern.
-- Computer Use nur über ein Zeitfenster.
-- CLI-Agenten werden über Programmpfad und Argumente erkannt, auf Wunsch auch über die Signatur. Ein umbenanntes
-  oder an einen fremden Ort kopiertes Programm ohne passende Signatur gilt als «Benutzer». Nach Updates eines
-  Agenten (neue Helfer, andere Pfade) können Profile veralten.
-- Startet ein Agent ein Programm über launchd statt als Kind (z.B. `open -a Terminal skript.command`,
-  `launchctl submit`), ist launchd der Elternprozess, und der *responsible process* ist nicht der Agent. Der
-  Folgeprozess erscheint dann als «Benutzer». Sichtbar bleibt nur der Aufruf von `open` bzw. `launchctl` unter dem
-  Agenten. Gemessen im Dezember 2026: kein Feld zeigt auf den Aufrufer, siehe
-  [messungen.md](messungen.md#6-start-über-launchd-dezember-2026).
-- Prozesse mit Benutzerrechten können die Protokolle lesen (Gruppe admin).
-- Daemon und Mitteilungsdienst laufen beide mit `/usr/bin/python3`. Startet python3 nicht (z.B. Xcode-Lizenz
-  nach einem Update nicht bestätigt), fallen beide aus, und es kommt keine Mitteilung. Der Installer prüft python3
-  vor der Installation; im Betrieb bemerkt erst ein unabhängiger Empfänger (NAS-Syslog, Phase 4) den fehlenden Puls.
-- Der Daemon öffnet seine Protokolldateien über den Pfad. Gegen einen Austausch des Ordners schützen die Rechte von
-  `/Library/Logs` (nur root); KIAudit prüft das und warnt, schreibt aber nicht über `dir_fd` (2c-4).
-- Der zsh-Hook läuft im Benutzerkontext: Jeder Prozess mit Benutzerrechten kann ihn abschalten oder falsche Zeilen
-  in die Transportdatei schreiben und so den Abgleich der getippten Befehle verfälschen. Die Programmstarts aus
-  Endpoint Security sind davon nicht betroffen.
-- Lastspitzen: Kommt die Auswertung in Python nicht nach, bremst eslogger, und Endpoint Security verwirft
-  Ereignisse. Das wird als Lücke gemeldet, aber nicht verhindert. Wie oft das im Alltag vorkommt, ist noch nicht
-  gemessen (Kennzahlen, Probebetrieb).
-- Die Auswertung läuft als root mit Festplattenvollzugriff (geerbt vom Starter). Eingaben aus dem Home des
-  Benutzers werden ohne Symlinks gelesen, aber eine Trennung der Rechte (Privilege Separation) gibt es nicht.
-- Der Schutz vor Fälschung beruht darauf, dass Agenten kein root haben.
-- KIAudit meldet nur, nachdem etwas geschehen ist. Es blockiert nichts.
+- What Claude runs in its Linux VM (commands, network) is invisible to macOS. Only file changes in shared folders
+  are visible.
+- Computer Use only via a time window.
+- CLI agents are recognised by program path and arguments, optionally also by signature. A renamed program, or one
+  copied to another location, without a matching signature counts as «Benutzer» (user). After agent updates (new
+  helpers, other paths) profiles can become outdated.
+- If an agent starts a program via launchd instead of as a child (e.g. `open -a Terminal skript.command`,
+  `launchctl submit`), launchd is the parent process, and the *responsible process* is not the agent. The
+  resulting process then appears as «Benutzer» (user). Only the call of `open` or `launchctl` under the agent
+  remains visible. Measured in December 2026: no field points to the caller, see
+  [messungen.md](messungen.md#6-start-via-launchd-december-2026).
+- Processes with user rights can read the logs (group admin).
+- The daemon and the notification service both run with `/usr/bin/python3`. If python3 does not start (e.g. Xcode
+  licence not accepted after an update), both fail, and no notification arrives. The installer checks python3
+  before installing; in operation, only an independent receiver (NAS syslog, phase 4) notices the missing pulse.
+- The daemon opens its log files by path. The permissions of `/Library/Logs` (root only) protect against the folder
+  being swapped; KIAudit checks this and warns, but does not write via `dir_fd` (2c-4).
+- The zsh hook runs in the user context: any process with user rights can switch it off or write false lines to
+  the transport file and so falsify the matching of typed commands. The program starts from Endpoint Security are
+  not affected.
+- Load peaks: if the Python processing cannot keep up, eslogger slows down and Endpoint Security drops events. This
+  is reported as a gap, but not prevented. How often this happens in everyday use has not been measured yet
+  (metrics, trial run).
+- Processing runs as root with Full Disk Access (inherited from the starter). Input from the user's home folder is
+  read without following symlinks, but there is no privilege separation.
+- Protection against forgery relies on agents not having root.
+- KIAudit only reports after something has happened. It blocks nothing.
 
-## Ausblick
+## Outlook
 
-Nicht umgesetzt, als Optionen festgehalten (siehe [review-2026-12.md](review-2026-12.md)):
+Not implemented, recorded as options (see [review-2026-12.md](review-2026-12.md)):
 
-- **Privilege Separation:** Nur eslogger und das Inventar (`ps`, `lsof`) laufen als root, die Auswertung unter einem
-  eigenen Systembenutzer (z.B. `_kiaudit`) ohne Festplattenvollzugriff.
-- **Santa (File Access Authorization):** heikle Pfade wie `~/.ssh` für Agenten sperren statt nur melden.
-  Blockieren braucht ES-AUTH-Ereignisse; das geht mit eslogger nicht.
-- **NAS-Kopie** (Syslog an ein NAS): der einzige wirksame Schutz der Protokolle gegen root.
-- **Installationspaket** (signiert und notarisiert), erst wenn andere KIAudit nutzen sollen.
+- **Privilege separation:** only eslogger and the inventory (`ps`, `lsof`) run as root, the processing under a
+  dedicated system user (e.g. `_kiaudit`) without Full Disk Access.
+- **Santa (File Access Authorization):** block sensitive paths such as `~/.ssh` for agents instead of only
+  reporting. Blocking needs ES AUTH events; that is not possible with eslogger.
+- **NAS copy** (syslog to a NAS): the only effective protection of the logs against root.
+- **Installer package** (signed and notarised), only once others are meant to use KIAudit.

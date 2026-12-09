@@ -1,173 +1,174 @@
-# Messungen (November und Dezember 2026)
+# Measurements (November and December 2026)
 
-Bevor KIAudit gebaut wurde, wurde mit `eslogger` gemessen, wie Claude Desktop auf einem Mac schreibt. Gemessen
-wurde auf macOS 27.2.1 mit Claude Desktop (Stand November 2026). Neuere Versionen können sich anders verhalten.
-Die Aufnahmen liegen gekürzt und anonymisiert in `tests/aufnahmen/` (siehe unten).
+Before KIAudit was built, `eslogger` was used to measure how Claude Desktop writes on a Mac. Measurements were made
+on macOS 27.2.1 with Claude Desktop (as of November 2026). Newer versions may behave differently. The recordings
+are in `tests/aufnahmen/`, reduced and anonymised (see below).
 
-## 1. Claudes Shell (Linux-VM)
+## 1. Claude's shell (Linux VM)
 
-Aus Sicht von Claude:
+From Claude's point of view:
 
-- Die Shell läuft in einer Linux-VM (Ubuntu 22.04, aarch64), zusätzlich in einer bwrap-Sandbox.
-- Wegwerf-Benutzer pro Sitzung, kein sudo.
-- `/Users`, `/Library`, `/System`, `/Volumes` fehlen. Sichtbar ist nur der freigegebene Ordner, per FUSE eingebunden.
-- Ordnerfreigaben und Löscherlaubnis gelten nur pro Sitzung.
+- The shell runs in a Linux VM (Ubuntu 22.04, aarch64), additionally inside a bwrap sandbox.
+- A throwaway user per session, no sudo.
+- `/Users`, `/Library`, `/System`, `/Volumes` are missing. Only the shared folder is visible, mounted via FUSE.
+- Folder shares and permission to delete only apply per session.
 
-Aus Sicht von macOS (Aufnahme `es-test`, abonniert: create, rename, unlink, close):
+From macOS's point of view (recording `es-test`, subscribed: create, rename, unlink, close):
 
-| Aktion in Claudes Shell | ES-Ereignis | erfasst |
+| Action in Claude's shell | ES event | captured |
 |---|---|---|
-| Datei anlegen | create + close (modified=true) | ja |
-| Zeile anhängen | close (modified=true) | ja |
-| Umbenennen | rename | ja |
-| Ordner anlegen | create | ja |
-| Datei in Unterordner | create + close (modified=true) | ja |
-| Löschen (Erlaubnis verweigert) | – | nein, die Sperre greift schon in der Brücke |
+| Create a file | create + close (modified=true) | yes |
+| Append a line | close (modified=true) | yes |
+| Rename | rename | yes |
+| Create a folder | create | yes |
+| File in a subfolder | create + close (modified=true) | yes |
+| Delete (permission denied) | – | no, the block already applies in the bridge |
 
-Schreibender Prozess bei allen Shell-Aktionen:
+Writing process for all shell actions:
 
 - `/System/Library/Frameworks/Virtualization.framework/…/com.apple.Virtualization.VirtualMachine`
-- signing_id `com.apple.Virtualization.VirtualMachine`, keine team_id (Apple-Plattform-Programm)
-- uid des angemeldeten Benutzers, **ppid 1**, **responsible process = Claude.app**
+- signing_id `com.apple.Virtualization.VirtualMachine`, no team_id (Apple platform binary)
+- uid of the logged-in user, **ppid 1**, **responsible process = Claude.app**
 
-Die Zuordnung zu Claude gelingt also nur über den responsible process.
+Attribution to Claude therefore only works via the responsible process.
 
-## 2. Löschen und Rückkopie (Aufnahme `es-test-1b`)
+## 2. Deleting and copying back (recording `es-test-1b`)
 
-Abonniert: create, rename, unlink, close, exec, fork, exit. 8474 Ereignisse, `global_seq_num` lückenlos.
+Subscribed: create, rename, unlink, close, exec, fork, exit. 8474 events, `global_seq_num` without gaps.
 
-| Aktion | Schreibender Prozess | ES-Ereignis |
+| Action | Writing process | ES event |
 |---|---|---|
-| Anlegen, Anhängen, Umbenennen (Shell) | VM | create, close modified=true, rename |
-| Löschen **mit** Erlaubnis | VM | unlink, erfasst |
-| Rückkopie aus der Cloud in den freigegebenen Ordner | **Claude.app selbst**, signing_id `com.anthropic.claudefordesktop`, team_id `Q6L2SF6YDW` | create `.<name>.<pid>.<zufall>.tmp` → close → rename |
+| Create, append, rename (shell) | VM | create, close modified=true, rename |
+| Delete **with** permission | VM | unlink, captured |
+| Copy back from the cloud into the shared folder | **Claude.app itself**, signing_id `com.anthropic.claudefordesktop`, team_id `Q6L2SF6YDW` | create `.<name>.<pid>.<random>.tmp` → close → rename |
 
-PIDs ändern sich. Sie werden immer zur Laufzeit über den Programmpfad aufgelöst.
+PIDs change. They are always resolved at run time via the program path.
 
-## 3. Browser-Download und Computer Use (Aufnahme `eslogger-1b2`)
+## 3. Browser download and Computer Use (recording `eslogger-1b2`)
 
-152 MB in rund 3 Minuten (≈ 0,8 MB/s, 73'833 Ereignisse), `global_seq_num` lückenlos. Der Daemon darf eslogger
-also nicht ungefiltert auf die Platte schreiben, er muss sofort filtern.
+152 MB in about 3 minutes (≈ 0.8 MB/s, 73,833 events), `global_seq_num` without gaps. So the daemon must not
+write eslogger's output unfiltered to disk; it has to filter immediately.
 
-### Download im eingebauten Browser von Claude
+### Download in Claude's built-in browser
 
-- Schreibender Prozess: der Hauptprozess von Claude.app, kein eigener Helfer.
-- Ablauf: verstecktes Temp-File `.Q6L2SF6YDW.com.anthropic.claudefordesktop.<6 Zeichen>` im Zielordner, am Ende
-  `create` der Zieldatei (Grösse 0) und `rename` Temp → Ziel.
-- Danach startet Claude.app `/usr/bin/xattr` und setzt `com.apple.quarantine` mit dem Namen «Claude». Downloads
-  sind so auch nachträglich als Claude-Download erkennbar.
-- Bei Namenskonflikt entsteht zuerst «… (1).zip», das sofort auf den ursprünglichen Namen umbenannt wird. Der
-  zweite Download überschreibt also den ersten. KIAudit markiert das.
+- Writing process: the main process of Claude.app, no separate helper.
+- Sequence: hidden temp file `.Q6L2SF6YDW.com.anthropic.claudefordesktop.<6 characters>` in the target folder, at
+  the end `create` of the target file (size 0) and `rename` temp → target.
+- Afterwards Claude.app starts `/usr/bin/xattr` and sets `com.apple.quarantine` with the name «Claude». Downloads
+  can therefore be recognised as Claude downloads later on as well.
+- On a name conflict, «… (1).zip» is created first and immediately renamed to the original name. So the second
+  download overwrites the first. KIAudit marks this.
 
-Claude.app schreibt auch eigene Dateien über ein ähnliches Muster (`.Q6L2SF6YDW.com.anthropic.claudefordesktop.<Name>.<6 Zeichen>`).
-Seit 2c wird das als eigener Schreibweg «App (atomar)» erkannt und nicht mehr als Download.
+Claude.app also writes its own files using a similar pattern
+(`.Q6L2SF6YDW.com.anthropic.claudefordesktop.<name>.<6 characters>`). Since 2c this is recognised as a separate
+write path «App (atomar)» (app, atomic) and no longer as a download.
 
-### Computer Use: TextEdit speichert ein Dokument
+### Computer Use: TextEdit saves a document
 
-- Schreibender Prozess: **TextEdit**, responsible process = TextEdit. Im ES-Ereignis gibt es keinen Bezug zu Claude.
-- Speichern atomar über `~/Library/Containers/com.apple.TextEdit/Data/tmp/TemporaryItems/NSIRD_TextEdit_<zufall>/`
-  und rename ins Ziel.
-- Während Computer Use läuft `Claude.app/Contents/Helpers/app-cu-helper`. KIAudit nutzt diesen Start als Signal
-  für ein Zeitfenster.
+- Writing process: **TextEdit**, responsible process = TextEdit. The ES event contains no link to Claude.
+- Saving is atomic via `~/Library/Containers/com.apple.TextEdit/Data/tmp/TemporaryItems/NSIRD_TextEdit_<random>/`
+  and a rename into the target.
+- During Computer Use, `Claude.app/Contents/Helpers/app-cu-helper` runs. KIAudit uses its start as the signal for
+  a time window.
 
-## 4. Weitere Beobachtungen
+## 4. Further observations
 
-- Claude startet Prozesse über `Contents/Helpers/disclaimer`, das die Verantwortung abgibt: Kinder sind ihr eigener
-  responsible process. Zuordnung nur über den Prozessbaum. Wichtig für lokale MCP-Server.
-- Claude fragt jede Minute über `disclaimer` die Prozessliste ab (`/bin/ps -axwwo …`). KIAudit unterdrückt das.
-- Eigenbetrieb von Claude.app (Caches, Einstellungen, Logs): rund 240 Ereignisse pro Minute. KIAudit zählt nur.
-- Die Desktop-App von GitHub Copilot (signing_id `com.github.githubapp`, team_id `VEKTX9H2N7`) legt
-  `~/.copilot` und `~/.github-copilot-cli` an und bringt Computer Use als eigenes Programm `computer-use-mcp` mit
-  (nicht gemessen).
+- Claude starts processes via `Contents/Helpers/disclaimer`, which disclaims responsibility: children are their own
+  responsible process. Attribution only via the process tree. Important for local MCP servers.
+- Every minute Claude queries the process list via `disclaimer` (`/bin/ps -axwwo …`). KIAudit suppresses this.
+- Claude.app's own housekeeping (caches, settings, logs): about 240 events per minute. KIAudit only counts them.
+- The GitHub Copilot desktop app (signing_id `com.github.githubapp`, team_id `VEKTX9H2N7`) creates `~/.copilot`
+  and `~/.github-copilot-cli` and ships Computer Use as a separate program `computer-use-mcp` (not measured).
 
-## 5. Claude Code: Signatur (Dezember 2026)
+## 5. Claude Code: signature (December 2026)
 
-Gemessen am 9.12.2026 mit `codesign -dvv` auf demselben Mac, Claude Desktop mit Claude Code 2.1.335.
+Measured on 9 December 2026 with `codesign -dvv` on the same Mac, Claude Desktop with Claude Code 2.1.335.
 
-| Datei | Art | Signatur |
+| File | Kind | Signature |
 |---|---|---|
-| `~/Library/Application Support/Claude/claude-code/<Version>/<Hash>/claude.app/Contents/MacOS/claude` | macOS-Programm (App-Bundle, arm64), von Claude Desktop mitgeliefert | Identifier `com.anthropic.claude-code`, TeamIdentifier `Q6L2SF6YDW`, Authority «Developer ID Application: Anthropic PBC (Q6L2SF6YDW)» |
-| `~/Library/Application Support/Claude/claude-code-vm/<Version>/claude` | Linux-Programm (ELF, aarch64) | keine (läuft nur in Claudes VM, siehe Abschnitt 1) |
+| `~/Library/Application Support/Claude/claude-code/<version>/<hash>/claude.app/Contents/MacOS/claude` | macOS program (app bundle, arm64), shipped with Claude Desktop | Identifier `com.anthropic.claude-code`, TeamIdentifier `Q6L2SF6YDW`, Authority «Developer ID Application: Anthropic PBC (Q6L2SF6YDW)» |
+| `~/Library/Application Support/Claude/claude-code-vm/<version>/claude` | Linux program (ELF, aarch64) | none (runs only in Claude's VM, see section 1) |
 
-- Die Signing-ID `com.anthropic.claude-code` im Profil `claude-code` stimmt. Die Team-ID ist dieselbe wie bei
-  Claude Desktop, die Unterscheidung über die Signing-ID (seit 2c-4) ist also nötig.
-- Die Linux-Fassung erscheint auf dem Mac nie als eigener Prozess. Was sie schreibt, kommt wie in Abschnitt 1 von
-  `com.apple.Virtualization.VirtualMachine`.
-- Der native Installer (`~/.local/share/claude/versions/<Version>`) war auf diesem Mac nicht installiert und
-  `claude` nicht im `PATH`. Dessen Pfad und Signatur sind darum **nicht gemessen**; die Erkennung beruht weiter auf
-  der Anleitung von Anthropic und auf der Signing-ID.
+- The signing ID `com.anthropic.claude-code` in the profile `claude-code` is correct. The team ID is the same as
+  for Claude Desktop, so distinguishing by signing ID (since 2c-4) is necessary.
+- The Linux version never appears on the Mac as a process of its own. What it writes comes from
+  `com.apple.Virtualization.VirtualMachine`, as in section 1.
+- The native installer (`~/.local/share/claude/versions/<version>`) was not installed on this Mac and `claude` was
+  not in the `PATH`. Its path and signature are therefore **not measured**; detection continues to rely on
+  Anthropic's instructions and on the signing ID.
 
-## 6. Start über launchd (Dezember 2026)
+## 6. Start via launchd (December 2026)
 
-Gemessen am 9.12.2026 mit `sudo eslogger exec fork exit` (257 Ereignisse, rund 10 Sekunden). Die Aufrufe kamen aus
-einer zsh in Terminal, nicht aus einem Agenten. Für die Frage spielt das keine Rolle: Gesucht ist, ob irgendein Feld
-des gestarteten Prozesses noch auf den Aufrufer zeigt. Ausgewertet mit einem kleinen Skript, das nur die Felder unten
-ausgibt; die Rohaufnahme wird nicht veröffentlicht.
+Measured on 9 December 2026 with `sudo eslogger exec fork exit` (257 events, about 10 seconds). The calls came
+from a zsh in Terminal, not from an agent. For the question this makes no difference: what we look for is whether
+any field of the started process still points to the caller. Evaluated with a small script that only prints the
+fields below; the raw recording is not published.
 
-**`original_ppid` und `parent_audit_token`:** eslogger gibt beide aus, in jedem Prozessobjekt. Die Felder im
-Prozessobjekt: `audit_token`, `cdhash`, `codesigning_flags`, `cs_validation_category`, `executable`, `group_id`,
+**`original_ppid` and `parent_audit_token`:** eslogger prints both, in every process object. The fields in the
+process object: `audit_token`, `cdhash`, `codesigning_flags`, `cs_validation_category`, `executable`, `group_id`,
 `is_es_client`, `is_platform_binary`, `original_ppid`, `parent_audit_token`, `ppid`, `responsible_audit_token`,
-`session_id`, `signing_id`, `start_time`, `team_id`, `tty`. Die Änderung aus 2c-5 (R16) greift also.
+`session_id`, `signing_id`, `start_time`, `team_id`, `tty`. So the change from 2c-5 (R16) takes effect.
 
-| Fall | Gestarteter Prozess | ppid / original_ppid / parent_audit_token | responsible process | Abstand zum Aufruf | Bezug zum Aufrufer |
+| Case | Started process | ppid / original_ppid / parent_audit_token | responsible process | Delay after the call | Link to the caller |
 |---|---|---|---|---|---|
-| `launchctl submit -l test.kiaudit -- /bin/sh -c 'touch …'` | `xpcproxy test.kiaudit`, dann exec `/bin/sh` → `/bin/bash` → `/usr/bin/touch` (gleiche PID) | 1 / 1 / 1 (launchd) | der Prozess selbst | 15 ms bis `xpcproxy` | **keiner** |
-| `osascript -e 'do shell script "touch …"'` | `sh -c 'touch …'` | osascript / osascript / osascript | Terminal | 120 ms | vollständig, normales Kind |
-| `open -a Terminal test.command` (Terminal lief schon) | neue zsh im neuen Fenster, darin `/bin/sh test.command` | zsh des neuen Fensters (unter Terminal) | Terminal | 0,4 s bis zur neuen zsh | nur zufällig, weil auch der Aufrufer in Terminal lief |
-| `open -a TextEdit datei.txt` (TextEdit lief schon) | kein neuer Prozess | – | – | – | keiner; die laufende App öffnet die Datei selbst |
+| `launchctl submit -l test.kiaudit -- /bin/sh -c 'touch …'` | `xpcproxy test.kiaudit`, then exec `/bin/sh` → `/bin/bash` → `/usr/bin/touch` (same PID) | 1 / 1 / 1 (launchd) | the process itself | 15 ms until `xpcproxy` | **none** |
+| `osascript -e 'do shell script "touch …"'` | `sh -c 'touch …'` | osascript / osascript / osascript | Terminal | 120 ms | complete, normal child |
+| `open -a Terminal test.command` (Terminal was already running) | new zsh in a new window, inside it `/bin/sh test.command` | zsh of the new window (under Terminal) | Terminal | 0.4 s until the new zsh | only by chance, because the caller also ran in Terminal |
+| `open -a TextEdit datei.txt` (TextEdit was already running) | no new process | – | – | – | none; the running app opens the file itself |
 
-Ergebnis:
+Result:
 
-- Ein über `launchctl submit` gestarteter Prozess hat in **keinem** Feld einen Bezug zum Aufrufer: Elternprozess,
-  `original_ppid` und `parent_audit_token` sind launchd, der *responsible process* ist er selbst. Auch
-  `original_ppid` hilft hier nicht, weil der Prozess nie ein Kind des Aufrufers war.
-- `open -a` geht über LaunchServices. Läuft die App schon, startet nichts Neues; die App handelt in eigenem Namen
-  (bei Terminal: neue Shell unter Terminal). Ein Agent, der `open -a Terminal skript.command` aufruft, erscheint
-  darum als «Benutzer (Terminal)».
-- `osascript … do shell script` ist unproblematisch: Die Shell ist ein normales Kind und erbt den Agenten.
-- Der Aufruf von `open` bzw. `launchctl` selbst steht mit allen Argumenten unter dem Aufrufer im Protokoll. Eine
-  Verbindung zum Folgeprozess liesse sich nur über die Zeit herstellen (hier 15 ms bis 0,4 s).
-- Nicht gemessen: Start einer App, die noch nicht läuft (TextEdit war vom ersten Versuch noch offen).
+- A process started via `launchctl submit` has **no** link to the caller in any field: parent process,
+  `original_ppid` and `parent_audit_token` are launchd, the *responsible process* is the process itself.
+  `original_ppid` does not help here either, because the process was never a child of the caller.
+- `open -a` goes through LaunchServices. If the app is already running, nothing new starts; the app acts on its own
+  behalf (for Terminal: a new shell under Terminal). An agent that calls `open -a Terminal skript.command`
+  therefore appears as «Benutzer (Terminal)» (user (Terminal)).
+- `osascript … do shell script` is unproblematic: the shell is a normal child and inherits the agent.
+- The call of `open` or `launchctl` itself is in the log with all arguments under the caller. A connection to the
+  resulting process could only be made via timing (here 15 ms to 0.4 s).
+- Not measured: starting an app that is not running yet (TextEdit was still open from the first attempt).
 
-Damit bleibt der Start über launchd eine Grenze. Ob eine Zeitregel («Agent ruft `open`/`launchctl` auf, innert
-Sekunden neuer Prozess mit ppid 1 → HINWEIS») ergänzt wird, ist nicht entschieden.
+Starting via launchd therefore remains a limit. Whether a timing rule is added («agent calls `open`/`launchctl`,
+within seconds a new process with ppid 1 → HINWEIS») has not been decided.
 
-## 7. Rechteänderungen: setmode, setowner, setflags, setextattr (Dezember 2026)
+## 7. Permission changes: setmode, setowner, setflags, setextattr (December 2026)
 
-Gemessen am 9.12.2026 mit `sudo eslogger setmode setowner setflags setextattr`, 77 Sekunden. `eslogger
---list-events` bietet alle vier Ereignisse an. Während der Aufnahme: `git clone` dieses Repos, `chmod +x`,
-`chmod 600`, `chflags hidden` und `nohidden` auf eine Testdatei, sonst normaler Betrieb. Time Machine (`backupd`)
-lief gerade. Ausgewertet nur als Zählung (Programmname, Attribut, Treffer auf den heiklen Pfaden aus
+Measured on 9 December 2026 with `sudo eslogger setmode setowner setflags setextattr`, 77 seconds.
+`eslogger --list-events` offers all four events. During the recording: `git clone` of this repo, `chmod +x`,
+`chmod 600`, `chflags hidden` and `nohidden` on a test file, otherwise normal operation. Time Machine (`backupd`)
+happened to be running. Evaluated only as a count (program name, attribute, hits on the sensitive paths from
 `agenten.conf`).
 
-| Ereignis | Anzahl | pro Minute | Hauptquellen |
+| Event | Count | per minute | Main sources |
 |---|---|---|---|
 | `setflags` | 1777 | ≈ 1385 | `backupd` 1769 (Time Machine), Outlook 5, `chflags` 2 |
 | `setmode` | 292 | ≈ 228 | `cfprefsd` 234, `git` 13, `duetexpertd` 11, WhatsApp 10, Gemini 8, `chmod` 2 |
-| `setowner` | 235 | ≈ 183 | `cfprefsd` 234 (immer zusammen mit `setmode`) |
-| `setextattr` | 37 | ≈ 29 | `logd` 20, `iconservicesagent` 6; Attribute u.a. `com.apple.logd.metadata`, `com.apple.runningboard.can-suspend-locked`, einmal `com.apple.quarantine` |
+| `setowner` | 235 | ≈ 183 | `cfprefsd` 234 (always together with `setmode`) |
+| `setextattr` | 37 | ≈ 29 | `logd` 20, `iconservicesagent` 6; attributes include `com.apple.logd.metadata`, `com.apple.runningboard.can-suspend-locked`, once `com.apple.quarantine` |
 
-Ergebnis:
+Result:
 
-- Alle vier Ereignisse sind verfügbar und kommen zuverlässig an (`chmod` und `chflags` der Testdatei erfasst).
-- Das Volumen ist ohne Time Machine klein (einige hundert pro Minute, fast alles `cfprefsd` beim Schreiben von
-  Einstellungen). Mit Time Machine kommen über 1000 `setflags` pro Minute dazu. Zum Vergleich: `exec fork exit`
-  allein lag in Abschnitt 6 bei rund 25 pro Sekunde, der Eigenbetrieb von Claude.app bei rund 240 pro Minute.
-- Auf heiklen Pfaden gab es in der Aufnahme **keinen** Treffer. Für heikle Pfade wäre ein Vorfilter nach Pfad (wie
-  bei `close` mit `modified:false`) nötig und reichte aus.
-- `setextattr` hat wie erwartet wenig Nutzen; die Quarantäne von Downloads ist schon über den Start von `xattr`
-  sichtbar (Abschnitt 3).
-- Kurze Aufnahme: Für eine Aussage über einen ganzen Arbeitstag (Builds, `npm install`) fehlt eine längere Messung.
+- All four events are available and arrive reliably (`chmod` and `chflags` on the test file captured).
+- Without Time Machine the volume is small (a few hundred per minute, almost all `cfprefsd` writing preferences).
+  With Time Machine, over 1000 `setflags` per minute are added. For comparison: `exec fork exit` alone was about
+  25 per second in section 6, Claude.app's own housekeeping about 240 per minute.
+- There was **no** hit on sensitive paths in the recording. For sensitive paths a prefilter by path (as with
+  `close` with `modified:false`) would be needed and would be sufficient.
+- As expected, `setextattr` is of little use; the quarantine attribute of downloads is already visible via the
+  start of `xattr` (section 3).
+- Short recording: a longer measurement is missing for a statement about a whole working day (builds,
+  `npm install`).
 
-## Testdaten
+## Test data
 
-`tests/aufnahmen/*.jsonl.gz` sind aus den drei Originalaufnahmen mit `tests/werkzeuge/reduzieren.py` entstanden:
+`tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:
 
-- Nur Ereignisse von Claude, der VM, Terminal/zsh, TextEdit, Docker, tccd (Rechteänderungen) und xattr bleiben.
-  Alle anderen Ereignisse werden zu neutralen Platzhaltern mit gleicher Zeit und gleicher `global_seq_num`.
-- Ein Ereignis mit einem Pfad ausserhalb einer Liste erlaubter Orte fällt ganz weg.
-- Nur die Felder, die der Daemon liest, bleiben. Umgebungsvariablen und Signaturdetails fallen weg.
-- Benutzername → `user`, UUIDs und `/private/var/folders/<id>/` → Platzhalter.
+- Only events from Claude, the VM, Terminal/zsh, TextEdit, Docker, tccd (permission changes) and xattr are kept.
+  All other events become neutral placeholders with the same time and the same `global_seq_num`.
+- An event with a path outside a list of allowed locations is dropped entirely.
+- Only the fields that the daemon reads are kept. Environment variables and signature details are dropped.
+- User name → `user`, UUIDs and `/private/var/folders/<id>/` → placeholders.
 
-Die gekürzten Aufnahmen liefern beim Nachspielen dieselben lesbaren Protokolle wie die Originale. Die
-Originalaufnahmen enthalten Datei- und Programmnamen des ganzen Rechners und werden nicht veröffentlicht.
+When replayed, the reduced recordings produce the same readable logs as the originals. The original recordings
+contain file and program names of the whole machine and are not published.

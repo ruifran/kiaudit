@@ -57,8 +57,9 @@ Zuordnung pro Ereignis: Der Prozess selbst passt auf ein Agentenprofil, sonst se
 werden Schreibzugriffe aus Claudes Linux-VM erkannt), sonst ein Vorfahre im Prozessbaum, sonst «Benutzer».
 Die Profile stehen in `kiaudit/agenten.conf`. Ein neuer Agent ist ein neuer JSON-Eintrag.
 
-Mehr dazu: [docs/architektur.md](docs/architektur.md), [docs/messungen.md](docs/messungen.md) (Messungen, auf
-denen der Aufbau beruht), [docs/audit.md](docs/audit.md) (Audit vor der Installation und Korrekturen).
+Mehr dazu (auf Englisch): [docs/architektur.md](docs/architektur.md), [docs/messungen.md](docs/messungen.md)
+(Messungen, auf denen der Aufbau beruht), [docs/audit.md](docs/audit.md) (Audit vor der Installation und
+Korrekturen).
 
 ## Voraussetzungen
 

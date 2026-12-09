@@ -34,7 +34,7 @@ Rückmeldung von Gemini Pro zu den Apple-Fakten hinter 2c-4.
 ## 2c-4 (Dezember 2026)
 
 Korrekturen aus der dritten Review-Runde (Antworten von Gemini, ChatGPT, DeepSeek und Mistral auf neun Fragen,
-[docs/review-2026-12.md](docs/review-2026-12.md#dritte-runde-neun-fragen-an-vier-kis-dezember-2026)). Nur
+[docs/review-2026-12.md](docs/review-2026-12.md#third-round-nine-questions-to-four-ais-december-2026)). Nur
 Verbesserungen bestehender Funktionen.
 
 ### Korrigiert
