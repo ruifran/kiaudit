@@ -119,6 +119,10 @@ class Melder(object):
         if w is None:
             self.st["w"] = {"ino": st.st_ino, "pos": st.st_size}  # erster Start: Altes nicht melden
             return
+        # 2c-16 (Antigravity 3.4): erst lesen, wenn sofort gemeldet werden darf. Sonst stünde die Position schon in
+        # stand.json, die Zeilen aber nur im Speicher, und ein Neustart im Bündelungsfenster verlöre sie.
+        if jetzt - self.letzte_meldung < self.abstand:
+            return
         if w.get("ino") != st.st_ino or st.st_size < w.get("pos", 0):
             w = {"ino": st.st_ino, "pos": 0}
         if st.st_size > w["pos"]:

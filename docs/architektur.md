@@ -299,7 +299,8 @@ verifiable even if the daemon aborts while deleting.
 3. Installs only from this verified copy. Whatever is changed in the source folder afterwards has no effect.
 
 Then step by step with explanations: prerequisites, folders, starter, files, hook line in `~/.zshrc`, Full Disk
-Access (by hand), daemon, notification service, check of the hash chain. `--nur-pruefen` (check only) changes
+Access (by hand), notification service, daemon (in this order since 2c-13, so that the first inventory does not
+report a missing notification service), check of the hash chain. `--nur-pruefen` (check only) changes
 nothing.
 
 `deinstallieren.sh` removes everything and saves the last hash next to the logs, in case they are kept (2c, L7).
