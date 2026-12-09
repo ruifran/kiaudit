@@ -42,12 +42,13 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 
 # kiaudit_zusatz.py liegt im selben root-eigenen Ordner (python3 -I nimmt ihn nicht in sys.path auf)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-14"
+VERSION = "2c-15"
 
 ESLOGGER = "/usr/bin/eslogger"
 LOGSTREAM = "/usr/bin/log"
@@ -84,7 +85,7 @@ _zeit_cache = {}
 
 def es_zeit(s):
     """ES-Zeit '2026-11-16T11:06:48.996559Z' (auch 9 Nachkommastellen) -> Epoche."""
-    if not s or len(s) < 19:
+    if not isinstance(s, str) or len(s) < 19:
         return None
     sek = s[:19]
     basis = _zeit_cache.get(sek)
@@ -116,10 +117,17 @@ def minute_von(ts):
     return int(ts // 60)
 
 
+# 2c-15 (Antigravity 3.4): übrige Steuerzeichen (Nullbyte, ESC für Terminal-Farben, Unicode-Zeilentrenner)
+# sichtbar machen, damit ein präparierter Dateiname die Anzeige im Terminal nicht verändern kann
+STEUER_RE = re.compile("[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029]")
+
+
 def feld(s):
-    """Feld für das Zeilenformat: kein | und keine Zeilenumbrüche."""
+    """Feld für das Zeilenformat: kein | und keine Zeilenumbrüche oder Steuerzeichen."""
     s = "" if s is None else str(s)
-    return s.replace("|", "¦").replace("\n", "\\n").replace("\r", "\\r")
+    s = s.replace("|", "¦").replace("\n", "\\n").replace("\r", "\\r")
+    return STEUER_RE.sub(lambda m: "\\x%02x" % ord(m.group()) if ord(m.group()) < 256
+                         else "\\u%04x" % ord(m.group()), s)
 
 
 AUSFALL_AB = 120  # Sekunden ohne Rohzeile vor einem Start, ab denen eine Unterbrechung gemeldet wird
@@ -133,15 +141,28 @@ def dauer_text(minuten):
     return "%d T %d h" % (minuten // 1440, (minuten % 1440) // 60)
 
 
+def nfc(p):
+    """2c-15 (Antigravity 3.2): macOS liefert Pfade mit Umlauten oft zerlegt (NFD), die Konfiguration enthält sie
+    meist zusammengesetzt (NFC). Für Vergleiche beide Seiten in NFC; protokolliert wird der Pfad unverändert."""
+    if not p or p.isascii():
+        return p
+    return unicodedata.normalize("NFC", p)
+
+
 def datei_pfad(obj):
     if not isinstance(obj, dict):
         return None
     return obj.get("path")
 
 
+def _dict(x):
+    return x if isinstance(x, dict) else {}
+
+
 def proc_infos(proc):
-    at = proc.get("audit_token") or {}
-    rt = proc.get("responsible_audit_token") or {}
+    proc = _dict(proc)  # 2c-15 (Antigravity 3.3): falsche Typen nicht als Ausnahme durchreichen
+    at = _dict(proc.get("audit_token"))
+    rt = _dict(proc.get("responsible_audit_token"))
     pid = at.get("pid")
     return {
         "pid": pid,
@@ -149,7 +170,7 @@ def proc_infos(proc):
         "pp": proc.get("ppid"),
         "op": proc.get("original_ppid"),  # 2c-5: bleibt gleich, wenn der Prozess an launchd fällt
         "rp": rt.get("pid", pid),
-        "x": (proc.get("executable") or {}).get("path", "") or "",
+        "x": _dict(proc.get("executable")).get("path", "") or "",
         "sid": proc.get("signing_id"),
         "tid": proc.get("team_id"),
     }
@@ -255,6 +276,9 @@ class Konfig(object):
             p["eigenbetrieb_pfade"] = tuple(x(q) for q in a.get("eigenbetrieb_pfade", []))
             # H3: Pfade innerhalb des Eigenbetriebs, die trotzdem gemeldet werden (MCP-Konfiguration, Erweiterungen)
             p["beobachten_pfade"] = tuple(x(q) for q in a.get("beobachten_pfade", []))
+            # 2c-15: Eigenbetrieb des Agenten unter einem heiklen Pfad (z.B. Logs und Gesprächsdaten von Antigravity
+            # unter ~/.gemini/antigravity/). Gilt nur für diesen Agenten; andere Prozesse lösen weiter WARNUNG aus.
+            p["eigenbetrieb_heikel"] = tuple(x(q) for q in a.get("eigenbetrieb_heikel", []))
             wege = []
             for w in a.get("schreibwege", []):
                 w2 = dict(w)
@@ -317,6 +341,7 @@ class Konfig(object):
         self.cu_signal_bytes = [s[2].encode() for s in self.cu_es_signale if s[2]]
 
     def erweitern(self, p):
+        p = nfc(p)
         if p.startswith("~/") or p == "~":
             return self.home + p[1:]
         return p
@@ -333,6 +358,7 @@ class Konfig(object):
     def unter(pfad, praefixe):
         if not pfad:
             return False
+        pfad = nfc(pfad)
         for h in praefixe:
             if h.endswith("/"):
                 if pfad.startswith(h) or pfad + "/" == h:
@@ -345,6 +371,7 @@ class Konfig(object):
         """Eintrag aus heikle_pfade, unter den der Pfad fällt, sonst None."""
         if not pfad:
             return None
+        pfad = nfc(pfad)
         for h in self.heikel:
             if h.endswith("/"):
                 if pfad.startswith(h) or pfad + "/" == h:
@@ -493,6 +520,7 @@ class Roh(object):
         self.meldungen = []
         self.bytes_heute = 0
         self.letzter_eintrag = None  # 2c-3: letzte vollständige Zeile vor dem Start (für die Ausfallzeit)
+        self.datum_min = None        # 2c-15: Datum der jüngsten Rohdatei; die Kette läuft nie in eine ältere zurück
         mache_ordner(ordner, live)
         self._letzten_hash_laden()
 
@@ -518,6 +546,7 @@ class Roh(object):
         halb = None      # M4: unvollständige letzte Zeile (Absturz, Stromausfall)
         kopf_vorher = None  # 2c-4: letzter Hash der Vordatei (steht in der Kopfzeile)
         if dateien:
+            self.datum_min = ROH_NAME_RE.match(dateien[-1]).group(1)
             try:
                 zeilen = self._zeilen_lesen(dateien[-1])
             except Exception as e:
@@ -627,6 +656,12 @@ class Roh(object):
 
     def schreibe(self, rec, ts):
         d = datum_lokal(ts)
+        # 2c-15 (Antigravity 3.1, 4.1): Ein Eintrag mit älterem Datum (zsh-Befehl über Mitternacht, Uhr zurück)
+        # kommt in die aktuelle Datei; «t» behält seine Zeit. Sonst würde die Vortagesdatei wieder geöffnet und
+        # die Hash-Kette bräche.
+        grenze = self.datum or self.datum_min
+        if grenze and d < grenze:
+            d = grenze
         if d != self.datum:
             self._wechsel(d)
         rec = {k: v for k, v in rec.items() if v is not None}
@@ -712,7 +747,17 @@ class Lesbar(object):
     def _staerker(self, a, b):
         return a if STUFEN.get(a, 0) >= STUFEN.get(b, 0) else b
 
+    def _neue_minute(self, ts):
+        """2c-15 (Antigravity 2.1, 4.4): Gehört ein Eintrag schon zur nächsten Minute, zuerst die alte Minute
+        ausgeben. Sonst landet er bei der alten Minute und spaltet die Sammelzeile der neuen."""
+        if self.minute is not None and ts is not None and minute_von(ts) > self.minute:
+            try:
+                self.takt(ts)
+            except OSError:
+                pass  # Einträge bleiben im Puffer (R27), der neue Eintrag geht nicht verloren
+
     def datei(self, ts, log, agent, quelle, aktion, ziel, seq, stufe="INFO", zusatz=None):
+        self._neue_minute(ts)
         key = (log, agent, ziel)
         e = self.puffer.get(key)
         if e is None:
@@ -738,6 +783,7 @@ class Lesbar(object):
 
     def umbenennen(self, ts, log, agent, quelle, quelle_pfad, ziel_pfad, ueberschreibt, seq, stufe,
                    aktion="umbenannt"):
+        self._neue_minute(ts)
         alt = self.puffer.pop((log, agent, quelle_pfad), None)
         platzhalter = self.puffer.get((log, agent, ziel_pfad))
         zusatz = "überschreibt bestehende Datei" if ueberschreibt else None
@@ -762,10 +808,12 @@ class Lesbar(object):
             ts, log, agent, quelle, aktion, quelle_pfad + " → " + ziel_pfad, seq, stufe, "datei", zusatz)
 
     def programmstart(self, ts, log, agent, quelle, befehl, prog, seq, stufe="INFO"):
+        self._neue_minute(ts)
         self.puffer[(log, agent, "\x01exec", seq)] = self._eintrag(
             ts, log, agent, quelle, "gestartet", befehl, seq, stufe, "exec:" + prog)
 
     def notiz(self, ts, log, agent, quelle, aktion, ziel, seq, stufe="INFO"):
+        self._neue_minute(ts)
         self.puffer[(log, agent, "\x02notiz", seq, aktion)] = self._eintrag(
             ts, log, agent, quelle, aktion, ziel, seq, stufe, "notiz")
 
@@ -785,8 +833,8 @@ class Lesbar(object):
         m = minute_von(ts)
         if self.minute is None:
             self.minute = m
-        if not erzwingen and m == self.minute:
-            return
+        if not erzwingen and m <= self.minute:
+            return  # 2c-15: die Minute läuft nur vorwärts
         self.minute = m
         # Temp-Dateien, die liegen bleiben, als normale Dateien melden
         for pfad in list(self.tmp.keys()):
@@ -851,8 +899,10 @@ class Lesbar(object):
         return self.zeile(e["ts"], e["stufe"], e["agent"], e["quelle"], aktion, ziel, self._ident(e["s0"], e["s1"]))
 
     def _sammelzeile(self, g, liste):
-        s0 = min(e["s0"] for e in liste)
-        s1 = max(e["s1"] for e in liste)
+        # 2c-15 (Antigravity 4.2): Einträge ohne global_seq_num auslassen; sonst TypeError, und der Puffer bliebe
+        # (wegen R27) dauerhaft stehen
+        s0 = min((e["s0"] for e in liste if e["s0"] is not None), default=None)
+        s1 = max((e["s1"] for e in liste if e["s1"] is not None), default=None)
         ts = min(e["ts"] for e in liste)
         stufe = "INFO"
         for e in liste:
@@ -973,7 +1023,8 @@ class Daemon(object):
         self.cu_laeufer = {}                           # pid des CU-Helfers -> Agent
         self.eigen = collections.Counter()             # (agent, ordner) -> Anzahl Eigenbetrieb pro Minute
         self.eigen_minute = None
-        self.masse = {}                                # (agent, minute) -> [änderungen, löschungen]
+        self.masse = {}                                # 2c-15: (agent, löschung?) -> Zeiten der letzten Ereignisse
+        self.masse_gemeldet = {}                       # (agent, löschung?) -> Zeit der letzten Warnung
         self.zaehler = collections.Counter()           # Ereignisse pro Typ im 10-Min-Fenster
         self.mittel = {}
         self.statistik = collections.Counter()
@@ -1208,6 +1259,7 @@ class Daemon(object):
                 self.mittel[typ] *= 0.8
         if self.live:
             self.baum.aufraeumen(lebt)
+            self.cu_aufraeumen(ts, lebt)
         self.kennzahlen(ts)
         self.zaehler.clear()
 
@@ -1322,9 +1374,7 @@ class Daemon(object):
                 if self._passt_desktop(p, rexe, rn.get("sid"), rn.get("tid")):
                     return p, None
         # Vorfahren: CLI-Label oder Desktop-App als Elternteil (z.B. Claude -> Helpers/disclaimer -> Kind)
-        n = self.baum.k.get(pid)
-        if n is not None and n["agent"] and n["agent"] in self.k.profil:
-            return self.k.profil[n["agent"]], "CLI"
+        n = n0  # 2c-15: das eigene CLI-Label ist oben schon geprüft
         vor = i["pp"] if i["pp"] is not None else (n["ppid"] if n else None)
         schritte = 0
         while vor and vor > 1 and schritte < 64:
@@ -1381,6 +1431,15 @@ class Daemon(object):
             alt = self.cu_bis.get(agent, 0)
             self.cu_bis[agent] = bis if alt == float("inf") else max(alt, bis)
 
+    def cu_aufraeumen(self, ts, lebt_fn):
+        """2c-15 (Antigravity 4.5): Ging das exit des CU-Helfers in einer Lücke verloren, bliebe das Fenster für
+        immer offen. Alle 10 Minuten prüfen, ob der Helfer noch lebt."""
+        for pid in list(self.cu_laeufer.keys()):
+            if not lebt_fn(pid):
+                agent = self.cu_laeufer.pop(pid)
+                if agent not in self.cu_laeufer.values():
+                    self.cu_aktivieren(ts, agent, "Helfer nicht mehr vorhanden", offen=False)
+
     def ist_gui_app(self, i):
         return i["pp"] == 1 and i["rp"] == i["pid"] and ".app/Contents/MacOS/" in i["x"] \
             and not i["x"].startswith("/System/Library/") and i["sid"] not in self.k.rauschen
@@ -1418,13 +1477,17 @@ class Daemon(object):
         except ValueError:
             self.statistik["kaputt"] += 1
             return
-        ev_alle = d.get("event") or {}
+        # 2c-15 (Antigravity 3.3): gültiges JSON mit falschen Typen zählt wie eine kaputte Zeile
+        ev_alle = d.get("event") if isinstance(d, dict) else None
+        if not isinstance(ev_alle, dict):
+            self.statistik["kaputt"] += 1
+            return
         if not ev_alle:
             return
         typ = next(iter(ev_alle))
-        ev = ev_alle[typ] or {}
+        ev = _dict(ev_alle[typ])
         self.zaehler[typ] += 1
-        proc = d.get("process") or {}
+        proc = _dict(d.get("process"))
         i = proc_infos(proc)
         zs = d.get("time", "")
         ts = es_zeit(zs) if wanduhr is None else wanduhr
@@ -1500,6 +1563,9 @@ class Daemon(object):
         p1, p2, ueber, aktion = self.datei_pfade(typ, ev)
         if not p1 or p1.startswith("/dev/"):
             return
+        if typ in ("rename", "clone", "copyfile", "link") and not p2:
+            self.statistik["kaputt"] += 1  # 2c-15 (Antigravity 3.3): Ziel fehlt
+            return
         if typ == "rename" and self.in_papierkorb(p2) and not self.in_papierkorb(p1):
             aktion = "in den Papierkorb"  # 2c-13 (Gemini 1.1)
         pfade = [p for p in (p1, p2) if p]
@@ -1574,6 +1640,9 @@ class Daemon(object):
         wname = quelle if quelle in ("CLI", "Kindprozess") else weg["name"]
         ziel = p2 or p1
         eigen = Konfig.unter(ziel, profil["eigenbetrieb_pfade"]) and (not p2 or Konfig.unter(p1, profil["eigenbetrieb_pfade"]))
+        if heikel and Konfig.unter(ziel, profil["eigenbetrieb_heikel"]) and \
+                (not p2 or Konfig.unter(p1, profil["eigenbetrieb_heikel"])):
+            heikel, eigen = False, True
         beob = any(Konfig.unter(p, profil["beobachten_pfade"]) for p in (p1, p2) if p)
         if beob:
             eigen = False  # H3: z.B. claude_desktop_config.json, Claude Extensions/
@@ -1594,10 +1663,13 @@ class Daemon(object):
         elif beob and self.einmal(datum_lokal(ts), "beobachten", (agent, ziel, minute_von(ts))):
             self.les.system(ts, "HINWEIS", "Agenten-Konfiguration: " + aktion, ziel_txt, "#%s" % seq,
                             agent=agent, quelle=wname)
-        if eigen and not heikel:
-            return
         # 2c-13 (Gemini 1.1): Verschieben in den Papierkorb zählt für die Massenlöschung
-        self._masse_zaehlen(ts, agent, "unlink" if aktion == "in den Papierkorb" else typ)
+        # 2c-15 (Antigravity 4.6): Löschen einer Temp-Datei (atomares Schreiben) zählt nicht; sie erscheint auch
+        # nicht im Agentenprotokoll
+        tmp_loesch = typ == "unlink" and (p1 in self.les.tmp or self.k.ist_tmp(p1) or
+                                          (weg.get("_tmp") is not None and weg["_tmp"].search(name)))
+        if not tmp_loesch:
+            self._masse_zaehlen(ts, agent, "unlink" if aktion == "in den Papierkorb" else typ)
         if typ == "rename" and p2:
             self.agent_pfade.pop(p1, None)  # 2c-4: alter Name gehört nicht mehr dem Agenten
         if typ != "unlink":
@@ -1657,20 +1729,20 @@ class Daemon(object):
         if typ == "unlink":
             return datei_pfad(ev.get("target")), None, False, "gelöscht"
         if typ == "create":
-            ziel = ev.get("destination") or {}
+            ziel = _dict(ev.get("destination"))
             if "existing_file" in ziel:
                 return datei_pfad(ziel["existing_file"]), None, False, "angelegt"
-            np_ = ziel.get("new_path") or {}
+            np_ = _dict(ziel.get("new_path"))
             ordner = datei_pfad(np_.get("dir")) or ""
-            return (ordner.rstrip("/") + "/" + np_.get("filename", "")) if ordner else None, None, False, "angelegt"
+            return (ordner.rstrip("/") + "/" + (np_.get("filename") or "")) if ordner else None, None, False, "angelegt"
         if typ == "rename":
             q = datei_pfad(ev.get("source"))
-            ziel = ev.get("destination") or {}
+            ziel = _dict(ev.get("destination"))
             if "existing_file" in ziel:
                 return q, datei_pfad(ziel["existing_file"]), True, "umbenannt"
-            np_ = ziel.get("new_path") or {}
+            np_ = _dict(ziel.get("new_path"))
             ordner = datei_pfad(np_.get("dir")) or ""
-            return q, ordner.rstrip("/") + "/" + np_.get("filename", ""), False, "umbenannt"
+            return q, ordner.rstrip("/") + "/" + (np_.get("filename") or ""), False, "umbenannt"
         if typ == "clone":
             q = datei_pfad(ev.get("source"))
             ordner = datei_pfad(ev.get("target_dir")) or ""
@@ -1688,7 +1760,7 @@ class Daemon(object):
         return None, None, False, typ
 
     def _eigen_ordner(self, pfad, profil):
-        for pr in profil["eigenbetrieb_pfade"]:
+        for pr in profil["eigenbetrieb_pfade"] + profil["eigenbetrieb_heikel"]:
             if pfad.startswith(pr):
                 rest = pfad[len(pr):].lstrip("/").split("/", 1)[0]
                 return self.k.kurz(pr.rstrip("/") + ("/" + rest if rest and "/" in pfad[len(pr):].lstrip("/") else ""))
@@ -1713,22 +1785,28 @@ class Daemon(object):
             (pfad.startswith("/Volumes/") and "/.Trashes/" in pfad)
 
     def _masse_zaehlen(self, ts, agent, typ):
-        m = minute_von(ts)
-        z = self.masse.get((agent, m))
-        if z is None:
-            for k in [k for k in self.masse if k[1] < m - 1]:
-                del self.masse[k]
-            z = self.masse[(agent, m)] = [0, 0]
-        if typ == "unlink":
-            z[1] += 1
-            if z[1] == self.w_loesch:
-                self.meldung(ts, "WARNUNG", "Massenlöschung: %d Dateien in einer Minute" % z[1],
-                             agent=agent, quelle="Wächter")
+        """2c-15 (Antigravity 4.6): gleitendes Fenster von 60 s statt fester Kalenderminute (vorher blieben z.B.
+        49 Löschungen um :55 und 49 um :05 unbemerkt). Höchstens eine Warnung pro Agent und Art in 60 s."""
+        loesch = typ == "unlink"
+        schwelle = self.w_loesch if loesch else self.w_aend
+        if schwelle <= 0:
+            return
+        key = (agent, loesch)
+        zeiten = self.masse.get(key)
+        if zeiten is None:
+            zeiten = self.masse[key] = collections.deque(maxlen=schwelle)
+        zeiten.append(ts)
+        if len(zeiten) < schwelle or ts - zeiten[0] >= 60:
+            return
+        if ts - self.masse_gemeldet.get(key, float("-inf")) < 60:
+            return
+        self.masse_gemeldet[key] = ts
+        if loesch:
+            self.meldung(ts, "WARNUNG", "Massenlöschung: %d Dateien in einer Minute" % schwelle,
+                         agent=agent, quelle="Wächter")
         else:
-            z[0] += 1
-            if z[0] == self.w_aend:
-                self.meldung(ts, "WARNUNG", "Massenänderung: %d Dateiereignisse in einer Minute" % z[0],
-                             agent=agent, quelle="Wächter")
+            self.meldung(ts, "WARNUNG", "Massenänderung: %d Dateiereignisse in einer Minute" % schwelle,
+                         agent=agent, quelle="Wächter")
 
     def _erkennung_melden(self, ts, profil, seq):
         m = profil.get("melden") or {}
@@ -2154,7 +2232,9 @@ def main_nachspielen(a):
                 d0 = json.loads(zeile)
             except ValueError:
                 continue
-            i = proc_infos(d0.get("process") or {})
+            if not isinstance(d0, dict):
+                continue
+            i = proc_infos(d0.get("process"))
             if i["pid"] and i["pid"] not in vorlauf:
                 vorlauf[i["pid"]] = i["x"]
     d = Daemon(konf, a.ausgabe, os.path.join(a.ausgabe, "zustand.json"), False, lambda pid: vorlauf.get(pid))
@@ -2187,7 +2267,14 @@ def main_nachspielen(a):
     with open(a.eingabe, "rb") as f:
         for zeile in f:
             if erste is None:
-                erste = es_zeit(json.loads(zeile).get("time", ""))
+                # 2c-15 (Antigravity 3.3): kaputte Zeilen am Anfang überspringen
+                try:
+                    d0 = json.loads(zeile)
+                    erste = es_zeit(d0.get("time", "")) if isinstance(d0, dict) else None
+                except ValueError:
+                    erste = None
+                if erste is None:
+                    continue
                 d.start(erste, ES_EREIGNISSE, "Nachspielen von %s" % os.path.basename(a.eingabe))
             d.verarbeite(zeile)
             einspeisen(d.jetzt)

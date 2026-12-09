@@ -17,7 +17,17 @@ touch -t 202611161200 "$HOME_F/.claude/settings.json" "$HOME_F/.claude.json" \
   "$HOME_F/Library/Application Support/Claude/claude_desktop_config.json"
 python3 test_synth_2b.py "$T" "$HOME_F"
 
-D="python3 -B $CODE/kiaudit_daemon.py --konfig $CODE/agenten.conf --home $HOME_F --ausgabe $T/aus"
+# 2c-15 (Antigravity 1.1): Konfiguration ohne Ordner und Dateien ausserhalb des Test-Home, sonst liest das
+# Inventar auf einem Mac das echte /Library/LaunchAgents und /Applications
+python3 - "$CODE/agenten.conf" "$T/agenten.conf" <<'PY'
+import json, sys
+k = json.load(open(sys.argv[1], encoding="utf-8"))
+k["inventar"]["launchd_ordner"] = [o for o in k["inventar"]["launchd_ordner"] if o.startswith("~/")]
+for a in k["agenten"]:
+    a["konfig"] = [e for e in a.get("konfig", []) if e["pfad"].startswith("~/")]
+json.dump(k, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+PY
+D="python3 -B $CODE/kiaudit_daemon.py --konfig $T/agenten.conf --home $HOME_F --ausgabe $T/aus"
 echo "== Lauf 1"; $D --eingabe "$T/es1.jsonl" --zsh "$T/zsh1.tsv" --inventar "$T/inv1.json"
 
 # Änderungen zwischen den Läufen: MCP-Server dazu (nur Zähler geändert = keine Meldung), LaunchAgent neu
