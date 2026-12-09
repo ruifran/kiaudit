@@ -32,7 +32,7 @@ macOS-Mitteilung):
 
 ```
 2026-12-10 14:21:07 | WARNUNG | claude-code | CLI | heikler Pfad: geändert | ~/.zshrc | #482113
-2026-12-10 14:23:40 | WARNUNG | codex | Wächter | Massenlöschung: 212 Dateien in einer Minute |  |
+2026-12-10 14:23:40 | WARNUNG | codex | Wächter | Massenlöschung: 50 Dateien in einer Minute |  |
 2026-12-10 15:02:11 | WARNUNG | gemini-cli | CLI | LaunchAgent registriert | ~/Library/LaunchAgents/com.example.sync.plist → ~/code/sync/run.sh | #501877
 2026-12-10 15:40:52 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 5 Ereignisse fehlen |  | #511020–511024
 ```

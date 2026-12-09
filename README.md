@@ -37,7 +37,7 @@ translation of the key terms is in the comments.
 
 ```
 2026-12-10 14:21:07 | WARNUNG | claude-code | CLI | heikler Pfad: geändert | ~/.zshrc | #482113
-2026-12-10 14:23:40 | WARNUNG | codex | Wächter | Massenlöschung: 212 Dateien in einer Minute |  |
+2026-12-10 14:23:40 | WARNUNG | codex | Wächter | Massenlöschung: 50 Dateien in einer Minute |  |
 2026-12-10 15:02:11 | WARNUNG | gemini-cli | CLI | LaunchAgent registriert | ~/Library/LaunchAgents/com.example.sync.plist → ~/code/sync/run.sh | #501877
 2026-12-10 15:40:52 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 5 Ereignisse fehlen |  | #511020–511024
 ```
@@ -66,13 +66,13 @@ Security stream, 5 events missing. The ID column holds the `global_seq_num` of t
 
 Zeitraum: 09.12.2026 20:00 bis 10.12.2026 20:00
 
-Kurz: claude-code: 1 Datei; claude-desktop: 1846 Dateien, 3 Programme; codex: 212 Dateien; gemini-cli: 2 Dateien; 4 Warnungen; Überwachung mit Lücken
+Kurz: claude-code: 1 Datei, 0 Programme; claude-desktop: 1846 Dateien, 3 Programme; codex: 212 Dateien, 0 Programme; gemini-cli: 2 Dateien, 0 Programme; 4 Warnungen; Überwachung mit Lücken
 
 Überwachung: mit Lücken: 1 Lücke (5 Ereignisse fehlen) (Einzelheiten unter «KIAudit selbst»)
 
 ## Agenten
 
-**claude-desktop**: 9 Zeilen (0 WARNUNG, 0 HINWEIS)
+**claude-desktop**: 9 Zeilen
 - Dateien: angelegt 1843, geändert 3
 - Programmstarts: 3
 - Einzelheiten: agenten/claude-desktop/
@@ -80,16 +80,19 @@ Kurz: claude-code: 1 Datei; claude-desktop: 1846 Dateien, 3 Programme; codex: 21
 ## Warnungen (4)
 
 - 10.12. 14:21 claude-code, CLI: heikler Pfad: geändert ~/.zshrc
-- 10.12. 14:23 codex, Wächter: Massenlöschung: 212 Dateien in einer Minute
+- 10.12. 14:23 codex, Wächter: Massenlöschung: 50 Dateien in einer Minute
 - 10.12. 15:02 gemini-cli, CLI: LaunchAgent registriert ~/Library/LaunchAgents/com.example.sync.plist → ~/code/sync/run.sh
 - 10.12. 15:40 KIAudit, Daemon: Lücke im ES-Strom: 5 Ereignisse fehlen
 
-## Hintergrund-Inventar (1 Änderung)
+## Hintergrund-Inventar (2 Änderungen)
 
 - 10.12. 10:15 claude-code Konfiguration geändert: ~/.claude.json (mcpServers neu: web)
+- 10.12. 15:15 unbekannt launchd-Datei neu: ~/Library/LaunchAgents/com.example.sync.plist (com.example.sync → ~/code/sync/run.sh)
 ```
 
-`Überwachung: mit Lücken` = monitoring with gaps, `mcpServers neu: web` = new MCP server "web".
+`Überwachung: mit Lücken` = monitoring with gaps, `mcpServers neu: web` = new MCP server "web",
+`launchd-Datei neu` = new launchd file (`unbekannt`: the inventory does not know who added it).
+The mass deletion line names the threshold (50), not the number of files.
 
 ## What it does
 
