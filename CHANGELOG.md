@@ -3,6 +3,30 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-18 (Dezember 2026)
+
+Befund aus dem Probebetrieb mit 2c-17. Nur Verbesserung einer bestehenden Funktion.
+
+### Geändert
+- Claude.app schreibt `~/Library/Application Support/Claude/claude_desktop_config.json` rund 9× am Tag atomar
+  (Temp-Datei + rename). Bisher gab jeder Schreibvorgang zwei HINWEIS-Zeilen: eine im Agentenprotokoll und eine
+  «Agenten-Konfiguration: umbenannt» mit dem langen Temp-Namen im Systemprotokoll. Jetzt steht der HINWEIS einmal im
+  Systemprotokoll als «Agenten-Konfiguration: überschrieben» mit dem Namen der Datei; die Temp-Datei selbst gibt
+  keinen HINWEIS. Im Agentenprotokoll steht der Schreibvorgang als INFO. Das Rohprotokoll bleibt unverändert.
+- Tagesbericht: gleiche Zeilen «Agenten-Konfiguration» werden zu einer Sammelzeile mit Anzahl und Zeitraum.
+- Test R49.
+
+## 2c-17 (Dezember 2026)
+
+Befund aus dem Probebetrieb mit 2c-16. Nur Verbesserung einer bestehenden Funktion.
+
+### Korrigiert
+- Der Daemon holt `~/Library/Logs/KIAudit-zsh/befehle.tsv` alle 2 s ab; jede neue zsh legt die Datei wieder an.
+  Startete Claude.app eine zsh (um die Umgebung zu lesen), kam täglich eine WARNUNG «heikler Pfad». Jetzt gilt
+  Anlegen und Anhängen durch `/bin/zsh` genau an dieser Datei als Eigenbetrieb (Summenzeile im Rohprotokoll).
+  Ein anderes Programm, das die Datei schreibt, und zsh beim Löschen oder Umbenennen bleiben heikel.
+- Test R48.
+
 ## 2c-16 (Dezember 2026)
 
 Befund aus dem Probebetrieb mit 2c-15. Nur Verbesserung einer bestehenden Funktion.
