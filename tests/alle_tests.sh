@@ -106,10 +106,27 @@ K="python3 -B werkzeuge/probebetrieb.py --ohne-system --pruefen $CODE/kiaudit_pr
   $K --logs "$T/synth" --zustand "$T/synth/zustand.json" --home /Users/user --ausgabe "$T/kc" \
     --jetzt "2026-11-19 20:00:00" 2>/dev/null | head -1
   echo "== Dateien"; (cd "$T/kc" && ls)
-  echo "== Lücke ohne Aufwachen (letzter Wake 20 Min. vorher)"
-  printf '2026-11-16 23:38:00 +0100 Wake                \tWake from Deep Idle\n' > "$T/pmset2.txt"
-  $K --logs "$T/synth" --zustand "$T/synth/zustand.json" --home /Users/user --ausgabe "$T/kc" \
-    --jetzt "2026-11-17 12:00:00" --tage 1 --pmset "$T/pmset2.txt" --nur-anzeigen | grep -E "^Zu prüfen|Ereignisse:"
+  echo "== Von Hand: NEU gegen Vortag, Lücken nach Start, unter älterer Version und ohne Aufwachen"
+  H="$T/hand"; mkdir -p "$H/system"
+  z() { printf '%s | %s | %s | %s | %s | %s | \n' "$@"; }
+  { z "2026-11-19 09:00:00" INFO KIAudit Daemon "Daemon gestartet" "Version 2c-17, Home /Users/user, 9 Prozesse im Baum"
+    z "2026-11-20 09:00:00" INFO KIAudit Daemon "Daemon gestartet" "Version 2c-17, Home /Users/user, 9 Prozesse im Baum"
+    z "2026-11-20 09:50:00" HINWEIS KIAudit Daemon "Daemon beendet" "SIGTERM"
+    z "2026-11-20 10:00:00" INFO KIAudit Daemon "Daemon gestartet" "Version 2c-18, Home /Users/user, 9 Prozesse im Baum"
+  } > "$H/system/all.log"
+  grep '^2026-11-19' "$H/system/all.log" > "$H/system/2026-11-19.log"
+  grep '^2026-11-20' "$H/system/all.log" > "$H/system/2026-11-20.log"; rm "$H/system/all.log"
+  { z "2026-11-19 12:00:00" WARNUNG claude-desktop App "heikler Pfad: angelegt" "/Users/user/.ssh/a"
+    z "2026-11-20 09:30:00" WARNUNG KIAudit Daemon "Lücke im ES-Strom: 40 Ereignisse fehlen" ""
+    z "2026-11-20 10:00:30" WARNUNG KIAudit Daemon "Lücke im ES-Strom: 7 Ereignisse fehlen" ""
+    z "2026-11-20 10:00:31" WARNUNG KIAudit Daemon "Lücke im ES-Strom: 3 Ereignisse fehlen" ""
+    z "2026-11-20 10:30:00" WARNUNG KIAudit Daemon "Lücke im ES-Strom: 12 Ereignisse fehlen" ""
+    z "2026-11-20 11:00:00" WARNUNG claude-desktop App "heikler Pfad: angelegt" "/Users/user/.ssh/b"
+    z "2026-11-20 11:05:00" WARNUNG gemini-cli CLI "heikler Pfad: geändert" "/Users/user/.zshrc"
+  } > "$H/WARNUNGEN.log"
+  printf '2026-11-20 08:00:00 +0100 Wake                \tWake from Deep Idle\n' > "$T/pmset2.txt"
+  $K --logs "$H" --zustand /nicht/da --home /Users/user --pruefen /nicht/da/pruefen.py \
+    --jetzt "2026-11-20 20:00:00" --tage 1 --pmset "$T/pmset2.txt" --nur-anzeigen | sed -n '2p;/^## 2/,/^## 5/p'
   echo "== 2b"
   $K --logs /tmp/kiaudit-2b-test/aus --zustand /tmp/kiaudit-2b-test/aus/zustand.json \
     --home /tmp/kiaudit-2b-test/home/user --jetzt "2026-11-16 21:00:00" --tage 1 --nur-anzeigen

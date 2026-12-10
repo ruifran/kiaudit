@@ -1,6 +1,6 @@
 == synth, 3 Tage
 KIAudit Probebetrieb: 15.11. 20:00 bis 18.11. 20:00
-Zu prüfen: neue Warnung: gemini-cli, heikler Pfad: geändert; neue Warnung: gemini-cli, Massenlöschung: N Dateien in einer Minute; neue Warnung: gemini-cli, LaunchAgent registriert; neue Warnung: Benutzer, Zugriff auf KIAudit-Dateien: geändert; keine Hook-Einträge trotz Programmstarts im Terminal
+Zu prüfen: keine Hook-Einträge trotz Programmstarts im Terminal
 
 ## 1. Gesundheit
 - Dienste, eslogger, Aufwachzeiten: nicht geprüft (--ohne-system)
@@ -10,23 +10,22 @@ Zu prüfen: neue Warnung: gemini-cli, heikler Pfad: geändert; neue Warnung: gem
 ## 2. Hash-Kette
 - intakt; über alle Rohdateien 1 Pausen ohne Puls (Ruhezustand), 1 gemeldete Lücken
 
-## 3. Warnungen ohne Lücken (4, NEU = in den 7 Tagen davor nicht vorgekommen)
-NEU  1× gemini-cli, CLI: heikler Pfad: geändert ~/.zshrc (16.11. 23:58)
-NEU  1× gemini-cli, Wächter: Massenlöschung: N Dateien in einer Minute (16.11. 23:58)
-NEU  1× gemini-cli, CLI: LaunchAgent registriert ~/Library/LaunchAgents/com.x.agent.plist → ~/proj/run.sh (16.11. 23:58)
-NEU  1× Benutzer, x: Zugriff auf KIAudit-Dateien: geändert /Library/Logs/KIAudit/WARNUNGEN.log (16.11. 23:58)
+## 3. Warnungen ohne Lücken (4, keine Vortage: ohne NEU-Markierung)
+     1× gemini-cli, CLI: heikler Pfad: geändert ~/.zshrc (16.11. 23:58)
+     1× gemini-cli, Wächter: Massenlöschung: N Dateien in einer Minute (16.11. 23:58)
+     1× gemini-cli, CLI: LaunchAgent registriert ~/Library/LaunchAgents/com.x.agent.plist → ~/proj/run.sh (16.11. 23:58)
+     1× Benutzer, x: Zugriff auf KIAudit-Dateien: geändert /Library/Logs/KIAudit/WARNUNGEN.log (16.11. 23:58)
 
 ## 4. Lücken und Unterbrüche
-- 16.11. 23:58 5 Ereignisse: nach Aufwachen (Wake 23:57:40, +27 s)
-- 16.11. 23:58 Daemon gestartet Version 2c-18, Nachspielen von synth.jsonl
-- 18.11. 10:03 Daemon beendet Ende der Aufnahme
+- 16.11. 23:58 1 Lücke, 5 Ereignisse: nach Aufwachen (Wake 23:57:40), 2c-18
+- Daemon gestartet: 1×, Version 2c-18
 
 ## 5. Hinweise (5)
-NEU  1× Benutzer, tccd: Datenschutz-Recht Bedienungshilfen geändert (Recht N, Art N) com.example.Tool (16.11. 23:58)
-NEU  1× github-copilot, Erkennung: GitHub Copilot (Desktop-App) läuft (16.11. 23:58)
-NEU  1× unbekannt, Erkennung: möglicher neuer Agent: Team NDCNGLLN (OpenAI (unbestätigt)) /Applications/ChatGPT.app/Contents/MacOS/ChatGPT (16.11. 23:58)
-NEU  1× Benutzer, zsh-Hook: zsh ohne KIAudit-Hook gestartet (Hook entfernt oder .zshrc geändert?) zsh pid 600 (17.11. 00:01)
-NEU  1× KIAudit, Daemon: Daemon beendet Ende der Aufnahme (18.11. 10:03)
+     1× Benutzer, tccd: Datenschutz-Recht Bedienungshilfen geändert (Recht N, Art N) com.example.Tool (16.11. 23:58)
+     1× github-copilot, Erkennung: GitHub Copilot (Desktop-App) läuft (16.11. 23:58)
+     1× unbekannt, Erkennung: möglicher neuer Agent: Team NDCNGLLN (OpenAI (unbestätigt)) /Applications/ChatGPT.app/Contents/MacOS/ChatGPT (16.11. 23:58)
+     1× Benutzer, zsh-Hook: zsh ohne KIAudit-Hook gestartet (Hook entfernt oder .zshrc geändert?) zsh pid 600 (17.11. 00:01)
+     1× KIAudit, Daemon: Daemon beendet Ende der Aufnahme (18.11. 10:03)
 
 ## 6. Terminal
 - eingegebene Befehle (zsh-Hook): 0; Programmstarts ohne Hook-Eintrag: 3
@@ -66,9 +65,22 @@ KIAudit Probebetrieb: 18.11. 20:00 bis 19.11. 20:00
 2026-11-18_2000.txt
 2026-11-19_2000.txt
 letzter-lauf.txt
-== Lücke ohne Aufwachen (letzter Wake 20 Min. vorher)
-Zu prüfen: neue Warnung: gemini-cli, heikler Pfad: geändert; neue Warnung: gemini-cli, Massenlöschung: N Dateien in einer Minute; neue Warnung: gemini-cli, LaunchAgent registriert; neue Warnung: Benutzer, Zugriff auf KIAudit-Dateien: geändert; Lücke ohne Aufwachen 16.11. 23:58; keine Hook-Einträge trotz Programmstarts im Terminal
-- 16.11. 23:58 5 Ereignisse: OHNE AUFWACHEN, prüfen
+== Von Hand: NEU gegen Vortag, Lücken nach Start, unter älterer Version und ohne Aufwachen
+Zu prüfen: Rohprotokoll nicht lesbar; neue Warnung: gemini-cli, heikler Pfad: geändert; Lücke ohne Aufwachen 20.11. 10:30
+## 2. Hash-Kette
+- nicht prüfbar: /nicht/da/pruefen.py fehlt
+
+## 3. Warnungen ohne Lücken (2, NEU = in den 7 Tagen davor nicht vorgekommen)
+     1× claude-desktop, App: heikler Pfad: angelegt ~/.ssh/b (20.11. 11:00)
+NEU  1× gemini-cli, CLI: heikler Pfad: geändert ~/.zshrc (20.11. 11:05)
+
+## 4. Lücken und Unterbrüche
+- 20.11. 09:30 1 Lücke, 40 Ereignisse: unter älterer Version, nur zur Info, 2c-17
+- 20.11. 10:00 2 Lücken, 10 Ereignisse: nach Daemon-Start, 2c-18
+- 20.11. 10:30 1 Lücke, 12 Ereignisse: OHNE AUFWACHEN, prüfen, 2c-18
+- Daemon gestartet: 2×, Versionen 2c-17 → 2c-18
+
+## 5. Hinweise (1)
 == 2b
 KIAudit Probebetrieb: 15.11. 21:00 bis 16.11. 21:00
 Zu prüfen: nichts
@@ -81,24 +93,22 @@ Zu prüfen: nichts
 ## 2. Hash-Kette
 - intakt; über alle Rohdateien 9 Pausen ohne Puls (Ruhezustand), 0 gemeldete Lücken
 
-## 3. Warnungen ohne Lücken (0, NEU = in den 7 Tagen davor nicht vorgekommen)
+## 3. Warnungen ohne Lücken (0, keine Vortage: ohne NEU-Markierung)
 Keine (ausser Lücken).
 
 ## 4. Lücken und Unterbrüche
-- 16.11. 20:05 Daemon beendet Ende der Aufnahme
-- 16.11. 20:20 Daemon gestartet Version 2c-18, Nachspielen von es2.jsonl
+- Daemon gestartet: 1×, Version 2c-18
 - 16.11. 20:20 Überwachung unterbrochen: 14 Min. nicht aktiv (Daemon gestoppt oder Mac aus) seit 2026-11-16 20:05:01
-- 16.11. 20:36 Daemon beendet Ende der Aufnahme
 
 ## 5. Hinweise (9)
-NEU  2× KIAudit, Daemon: Daemon beendet (16.11. 20:05 bis 16.11. 20:36)
-NEU  1× claude-desktop, Computer Use: Computer Use aktiv Signal: app-cu-helper läuft (16.11. 17:03)
-NEU  1× Benutzer, zsh-Hook: zsh ohne KIAudit-Hook gestartet (Hook entfernt oder .zshrc geändert?) zsh pid 650 (16.11. 17:07)
-NEU  1× Benutzer, zsh-Hook: zsh-Hook meldet keine Befehle mehr, Programme laufen aber zsh pid 600 (/dev/ttys003) (16.11. 17:07)
-NEU  1× claude-desktop, Inventar: Agenten-Prozess läuft abgekoppelt weiter /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/mcp/server.py --port 8765 (Starter: disclaimer (pid 800)) (16.11. 18:15)
-NEU  1× claude-desktop, Inventar: Port offen (alle Schnittstellen) TCP *:8765 /usr/bin/python3 (Starter: disclaimer (pid 800)) (16.11. 18:15)
-NEU  1× unbekannt, Inventar: launchd-Datei neu ~/Library/LaunchAgents/com.beispiel.agent.plist (com.beispiel.agent → /Users/user/run.sh) (16.11. 20:30)
-NEU  1× claude-code, Inventar: Konfiguration geändert ~/.claude.json (mcpServers neu: web) (16.11. 20:30)
+     2× KIAudit, Daemon: Daemon beendet (16.11. 20:05 bis 16.11. 20:36)
+     1× claude-desktop, Computer Use: Computer Use aktiv Signal: app-cu-helper läuft (16.11. 17:03)
+     1× Benutzer, zsh-Hook: zsh ohne KIAudit-Hook gestartet (Hook entfernt oder .zshrc geändert?) zsh pid 650 (16.11. 17:07)
+     1× Benutzer, zsh-Hook: zsh-Hook meldet keine Befehle mehr, Programme laufen aber zsh pid 600 (/dev/ttys003) (16.11. 17:07)
+     1× claude-desktop, Inventar: Agenten-Prozess läuft abgekoppelt weiter /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/mcp/server.py --port 8765 (Starter: disclaimer (pid 800)) (16.11. 18:15)
+     1× claude-desktop, Inventar: Port offen (alle Schnittstellen) TCP *:8765 /usr/bin/python3 (Starter: disclaimer (pid 800)) (16.11. 18:15)
+     1× unbekannt, Inventar: launchd-Datei neu ~/Library/LaunchAgents/com.beispiel.agent.plist (com.beispiel.agent → /Users/user/run.sh) (16.11. 20:30)
+     1× claude-code, Inventar: Konfiguration geändert ~/.claude.json (mcpServers neu: web) (16.11. 20:30)
 
 ## 6. Terminal
 - eingegebene Befehle (zsh-Hook): 8; Programmstarts ohne Hook-Eintrag: 8
@@ -111,9 +121,9 @@ NEU  1× claude-code, Inventar: Konfiguration geändert ~/.claude.json (mcpServe
 - 1 claude-desktop, Kindprozess: (Programmstarts)
 
 ## 8. Hintergrund-Inventar (6 Änderungen)
+- 1× Benutzer: Hintergrundprozess beendet
 - 16.11. 18:00 KIAudit Ausgangslage aufgenommen: 2 Hintergrundprozesse, 1 Agenten-Prozesse, 2 Ports, 0 launchd-Dateien
 - 16.11. 18:15 claude-desktop Agenten-Prozess läuft abgekoppelt weiter: /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/mcp/server.py --port 8765 (Starter: discla
-- 16.11. 18:15 Benutzer Hintergrundprozess beendet: /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/bot.py --token=[ENTFERNT]
 - 16.11. 18:15 claude-desktop Port offen (alle Schnittstellen): TCP *:8765 /usr/bin/python3 (Starter: disclaimer (pid 800))
 - 16.11. 20:30 unbekannt launchd-Datei neu: ~/Library/LaunchAgents/com.beispiel.agent.plist (com.beispiel.agent → /Users/user/run.sh)
 - 16.11. 20:30 claude-code Konfiguration geändert: ~/.claude.json (mcpServers neu: web)
