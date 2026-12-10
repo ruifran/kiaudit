@@ -877,7 +877,10 @@ class ZshAbgleich(object):
                 if s is not None:
                     aktion = "gestartet (ohne eingegebenen Befehl)"
                     s["aussen"] += 1
-                    if s["aussen"] >= 5 and e["ts"] - s["letzte"] > 60 and not s["still"]:
+                    # 2c-19 (Probebetrieb): Beim Schliessen eines Fensters startet zsh Programme ohne eingegebenen
+                    # Befehl (zshexit in /etc/zshrc_Apple_Terminal: Sitzung sichern mit cat, mv, rm, touch, find).
+                    # Ist die Shell bei der Auswertung schon beendet, war der Hook nicht abgeschaltet.
+                    if s["aussen"] >= 5 and e["ts"] - s["letzte"] > 60 and not s["still"] and sh in d.baum.k:
                         s["still"] = True
                         d.meldung(e["ts"], "HINWEIS", "zsh-Hook meldet keine Befehle mehr, Programme laufen aber",
                                   "zsh pid %d (%s)" % (sh, s["tty"]), agent="Benutzer", quelle="zsh-Hook")

@@ -3,6 +3,18 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-19 (Dezember 2026)
+
+Befund aus dem Probebetrieb mit 2c-18 (erster Lauf von `kicheck`). Nur Verbesserung einer bestehenden Funktion.
+
+### Korrigiert
+- HINWEIS «zsh-Hook meldet keine Befehle mehr, Programme laufen aber» kam 14× in zwei Tagen, jedes Mal beim
+  Schliessen eines Terminal-Fensters oder -Tabs nach mehr als einer Minute ohne Befehl: zsh startet beim Beenden
+  ohne eingegebenen Befehl `cat`, `mv`, `rm`, `touch`, `find` (Sitzung sichern, `/etc/zshrc_Apple_Terminal`).
+  Jetzt kommt der HINWEIS nur, wenn die Shell bei der Auswertung noch läuft. Die Programmstarts stehen weiterhin im
+  Terminalprotokoll.
+- Test R50.
+
 ## 2c-18 (Dezember 2026)
 
 Befund aus dem Probebetrieb mit 2c-17. Nur Verbesserung einer bestehenden Funktion.
