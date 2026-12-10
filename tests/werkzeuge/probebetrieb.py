@@ -28,10 +28,12 @@ ZUSTAND = "/Library/Application Support/KIAudit/zustand.json"
 AUSGABE = "~/Projekte/KIAudit-Archiv/probebetrieb"
 TAG = 86400
 WAKE_FENSTER = 120          # Lücke bis 2 Min. nach Wake/DarkWake gilt als «nach Aufwachen»
+START_FENSTER = 120         # Lücke bis 2 Min. nach «Daemon gestartet»: Prozessbaum wird aufgebaut
 ROH_ALTER_MAX = 180         # Puls jede Minute: ältere letzte Rohzeile = Daemon steht
 ZAHL_RE = re.compile(r"\d+")
 LUECKE_RE = re.compile(r"^Lücke im ES-Strom: (\d+) Ereignisse fehlen")
 WAKE_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) [+-]\d{4} +(Wake|DarkWake) ")
+VERSION_RE = re.compile(r"^Version (\S+?),")
 DATUM_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.(log|md|jsonl|jsonl\.gz)$")
 
 
@@ -131,8 +133,9 @@ class Leser:
         return aus
 
 
-def gruppieren(leser, liste, frueher):
-    """-> [(anzahl, schluessel, erstes_ts, letztes_ts, neu)] nach Anzahl absteigend"""
+def gruppieren(leser, liste, frueher, vergleich=True):
+    """-> [(anzahl, schluessel, erstes_ts, letztes_ts, neu)] nach Anzahl absteigend. Ohne Vergleichsdaten
+    (erster Lauf, Protokolle jünger als der Zeitraum) ist nichts NEU."""
     alt = set(leser.gruppe(z) for z in frueher)
     g = collections.OrderedDict()
     for z in liste:
@@ -141,7 +144,7 @@ def gruppieren(leser, liste, frueher):
             g[k] = [0, z[0], z[0], z[5]]
         g[k][0] += 1
         g[k][2] = z[0]
-    aus = [(v[0], k, v[1], v[2], k not in alt, v[3]) for k, v in g.items()]
+    aus = [(v[0], k, v[1], v[2], vergleich and k not in alt, v[3]) for k, v in g.items()]
     aus.sort(key=lambda e: (-e[0], e[2]))
     return aus
 
@@ -353,8 +356,11 @@ def bericht(a, jetzt, seit):
     w_jetzt = leser.warnungen(seit, jetzt)
     w_alt = leser.warnungen(vorher, seit)
     w_ohne = [z for z in w_jetzt if not LUECKE_RE.match(z[4])]
-    L.append("## 3. Warnungen ohne Lücken (%d, NEU = in den 7 Tagen davor nicht vorgekommen)" % len(w_ohne))
-    gruppen = gruppieren(leser, w_ohne, w_alt)
+    # NEU nur, wenn es vor dem Zeitraum schon Protokolle gab (sonst wäre beim ersten Lauf alles NEU)
+    vergleich = any(z[0] < seit for z in sys_alle)
+    L.append("## 3. Warnungen ohne Lücken (%d, %s)" % (len(w_ohne), "NEU = in den 7 Tagen davor nicht vorgekommen"
+                                                       if vergleich else "keine Vortage: ohne NEU-Markierung"))
+    gruppen = gruppieren(leser, w_ohne, w_alt, vergleich)
     for e in gruppen[:25]:
         L.append(gruppe_text(leser, e))
         if e[4]:
@@ -378,39 +384,64 @@ def bericht(a, jetzt, seit):
             code, text = befehl(["/usr/bin/pmset", "-g", "log"], timeout=60)
             wakes = wake_zeiten(text or "")
     L.append("## 4. Lücken und Unterbrüche")
-    n_l = 0
+    starts = []         # (ts, version)
+    for z in sys_alle:
+        if z[4] == "Daemon gestartet":
+            m = VERSION_RE.match(z[5])
+            starts.append((z[0], m.group(1) if m else "?"))
+    aktuell = starts[-1][1] if starts else None
+    luecken = collections.OrderedDict()     # (minute, art) -> [anzahl, ereignisse]
     for z in w_jetzt:
         m = LUECKE_RE.match(z[4])
         if not m:
             continue
-        n_l += 1
+        st = None
+        for s_ts, s_v in starts:
+            if s_ts <= z[0] + 5:
+                st = (s_ts, s_v)
+        version = st[1] if st else "?"
         w = letzter_wake(wakes, z[0])
         if w and z[0] - w[0] <= WAKE_FENSTER:
-            art = "nach Aufwachen (%s %s, %+d s)" % (w[1], time.strftime("%H:%M:%S", time.localtime(w[0])),
-                                                      z[0] - w[0])
+            art = "nach Aufwachen (%s %s)" % (w[1], time.strftime("%H:%M:%S", time.localtime(w[0])))
+        elif st and z[0] - st[0] <= START_FENSTER:
+            art = "nach Daemon-Start"
+        elif aktuell and version not in ("?", aktuell):
+            art = "unter älterer Version, nur zur Info"
         elif not wakes:
             art = "Aufwachzeiten unbekannt"
         else:
             art = "OHNE AUFWACHEN, prüfen"
             rot.append("Lücke ohne Aufwachen %s" % hm(z[0]))
-        L.append("- %s %s Ereignisse: %s" % (hm(z[0]), m.group(1), art))
+        k = (hm(z[0]), "%s, %s" % (art, version))
+        e = luecken.setdefault(k, [0, 0])
+        e[0] += 1
+        e[1] += int(m.group(1))
+    for (minute, art), (n, ereignisse) in luecken.items():
+        L.append("- %s %s, %d Ereignisse: %s" % (minute, "1 Lücke" if n == 1 else "%d Lücken" % n, ereignisse, art))
+    neu_st = [v for t, v in starts if t >= seit]
+    if neu_st:
+        versionen = list(dict.fromkeys(neu_st))
+        L.append("- Daemon gestartet: %d×, Version%s %s" % (len(neu_st), "en" if len(versionen) > 1 else "",
+                                                             " → ".join(versionen)))
     for z in sys_alle:
         if z[0] < seit:
             continue
-        if z[4].startswith(("Daemon gestartet", "Daemon beendet", "Daemon wurde nicht sauber", "Rückstau",
+        if z[4] == "Daemon beendet" and z[5] in ("SIGTERM", "Ende der Aufnahme"):
+            continue        # gewöhnlicher Neustart (Update, Installation)
+        if z[4].startswith(("Daemon beendet", "Daemon wurde nicht sauber", "Rückstau",
                             "Lückenprüfung", "Überwachung unterbrochen", "ES-Zähler neu", "eslogger beendet",
                             "Interner Fehler")):
             L.append("- %s %s %s" % (hm(z[0]), z[4], leser.kurz(z[5])[:80]))
             if z[4].startswith(("Daemon wurde nicht sauber", "Interner Fehler", "Lückenprüfung ausgesetzt")):
                 rot.append(z[4][:40])
-    if n_l == 0 and L[-1].startswith("## 4"):
+    if L[-1].startswith("## 4"):
         L.append("Keine.")
     L.append("")
 
     # 5. Hinweise
     h_jetzt = leser.hinweise(seit, jetzt)
     L.append("## 5. Hinweise (%d)" % len(h_jetzt))
-    hg = gruppieren(leser, h_jetzt, leser.hinweise(vorher, seit))
+    hg = gruppieren(leser, h_jetzt, leser.hinweise(vorher, seit), vergleich)
     for e in hg[:20]:
         L.append(gruppe_text(leser, e))
     if len(hg) > 20:
@@ -444,10 +475,15 @@ def bericht(a, jetzt, seit):
     # 8. Inventar
     inv = leser.inventar(seit, jetzt)
     L.append("## 8. Hintergrund-Inventar (%d Änderungen)" % len(inv))
-    for z in inv[:15]:
+    # Benutzer-Änderungen (Ports, XPC-Dienste) nur gezählt, Agenten und KIAudit einzeln
+    arten = collections.Counter((z[2], ZAHL_RE.sub("N", z[4])) for z in inv if z[2] == "Benutzer")
+    for (agent, aktion), n in arten.most_common(8):
+        L.append("- %d× %s: %s" % (n, agent, aktion))
+    einzeln = [z for z in inv if z[2] != "Benutzer"]
+    for z in einzeln[:15]:
         L.append("- %s %s %s: %s" % (hm(z[0]), z[2], z[4], leser.kurz(z[5])[:90]))
-    if len(inv) > 15:
-        L.append("- … weitere %d in hintergrund/verlauf.log" % (len(inv) - 15))
+    if len(einzeln) > 15:
+        L.append("- … weitere %d in hintergrund/verlauf.log" % (len(einzeln) - 15))
     L.append("")
 
     # 9. Verlauf
