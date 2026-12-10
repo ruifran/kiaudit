@@ -48,7 +48,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-17"
+VERSION = "2c-18"
 ZSH_PROGRAMME = ("/bin/zsh",)  # 2c-17: Programme, deren Schreiben in befehle.tsv als Hook gilt
 UHR_ZURUECK = 120  # 2c-16: so viele Sekunden rückwärts gelten als Zurückstellen der Uhr
 
@@ -1703,16 +1703,27 @@ class Daemon(object):
             return
         self._roh(basis, i, agent, w=wname, p=p1, p2=p2, ue=1 if ueber else None, hk=1 if heikel else None)
 
-        stufe = "WARNUNG" if heikel else ("HINWEIS" if beob else "INFO")
+        # 2c-18 (Probebetrieb): Der HINWEIS zu einem beobachteten Pfad steht einmal im Systemprotokoll. Im
+        # Agentenprotokoll steht die Datei als INFO, sonst gäbe jeder Schreibvorgang zwei HINWEIS-Zeilen.
+        stufe = "WARNUNG" if heikel else "INFO"
         ziel_txt = self.k.kurz(p1) + ((" → " + self.k.kurz(p2)) if p2 else "")
         if heikel:
             # M2: eine WARNUNG pro Agent, Bereich und Minute; jede Datei steht im Agentenprotokoll
             bereich = self.k.heikel_bereich(p2 or p1) or self.k.heikel_bereich(p1)
             if self.einmal(datum_lokal(ts), "heikel_agent", (agent, bereich, minute_von(ts))):
                 self.les.warnung(ts, agent, wname, "heikler Pfad: " + aktion, ziel_txt, "#%s" % seq)
-        elif beob and self.einmal(datum_lokal(ts), "beobachten", (agent, ziel, minute_von(ts))):
-            self.les.system(ts, "HINWEIS", "Agenten-Konfiguration: " + aktion, ziel_txt, "#%s" % seq,
-                            agent=agent, quelle=wname)
+        elif beob:
+            # 2c-18: Atomares Schreiben (Temp-Datei + rename, z.B. claude_desktop_config.json rund 9× am Tag)
+            # wird wie im Agentenprotokoll zu einer Zeile «überschrieben» mit dem Namen der Datei. Die Temp-Datei
+            # selbst (anlegen, schreiben, löschen) gibt keinen eigenen HINWEIS; im Rohprotokoll steht alles.
+            b_aktion, b_ziel = aktion, ziel_txt
+            if typ == "rename" and p2 and self._ist_tmp(p1, weg):
+                b_aktion = "überschrieben" if ueber else "angelegt"
+                b_ziel = self.k.kurz(p2)
+            zwischen = typ != "rename" and self._ist_tmp(p1, weg)
+            if not zwischen and self.einmal(datum_lokal(ts), "beobachten", (agent, ziel, minute_von(ts))):
+                self.les.system(ts, "HINWEIS", "Agenten-Konfiguration: " + b_aktion, b_ziel, "#%s" % seq,
+                                agent=agent, quelle=wname)
         # 2c-13 (Gemini 1.1): Verschieben in den Papierkorb zählt für die Massenlöschung
         # 2c-15 (Antigravity 4.6): Löschen einer Temp-Datei (atomares Schreiben) zählt nicht; sie erscheint auch
         # nicht im Agentenprotokoll
@@ -1732,6 +1743,12 @@ class Daemon(object):
         if profil.get("nur_erkennung"):
             self._erkennung_melden(ts, profil, seq)
         self._lesbar_datei(typ, "agenten/" + agent, agent, wname, p1, p2, ueber, aktion, seq, ts, stufe, weg)
+
+    def _ist_tmp(self, pfad, weg):
+        """2c-18: Temp-Datei des atomaren Schreibens (Muster des Schreibwegs, allgemeine Muster, gemerkte Datei)."""
+        if weg is not None and weg.get("_tmp") is not None and weg["_tmp"].search(os.path.basename(pfad)):
+            return True
+        return pfad in self.les.tmp or self.k.ist_tmp(pfad)
 
     def _lesbar_datei(self, typ, log, agent, quelle, p1, p2, ueber, aktion, seq, ts, stufe, weg):
         """Atomares Schreiben (Temp-Datei + rename) wird zu einer Zeile zusammengefasst."""
