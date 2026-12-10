@@ -197,7 +197,9 @@ ES stream) warnings with about 800 and 1,700 missing events came a few seconds a
 (`pmset -g log`: DarkWake 18:48:42, Wake 20:18:38); the burst of events on wake exceeds what Endpoint Security
 buffers. Not caused by KIAudit; possible later improvement: rate a gap right after a wake as HINWEIS. One WARNUNG
 «heikler Pfad» (sensitive path) for `claude-desktop` creating `~/Library/Logs/KIAudit-zsh/befehle.tsv` is most
-likely the app starting a zsh to read the user's environment, which loads the hook; to be observed.
+likely the app starting a zsh to read the user's environment, which loads the hook. It recurred daily (e.g. 02:01).
+Since 2c-17, `/bin/zsh` creating or appending to exactly this file counts as housekeeping (a summary line in the raw
+log, no warning). Any other program writing it, and zsh deleting or renaming it, still raises «heikler Pfad».
 
 ## Test data
 

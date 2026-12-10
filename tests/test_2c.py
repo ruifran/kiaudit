@@ -378,6 +378,30 @@ def fall_download(code):
     return ok, "als %s protokolliert" % ("Download" if "heruntergeladen" in a else "Schreibzugriff der App")
 
 
+def fall_r48_zsh_hook_unter_agent(code):
+    """R48 (2c-17, Probebetrieb): Claude.app startet eine zsh, der Hook legt befehle.tsv an -> keine WARNUNG.
+    Ein anderes Programm des Agenten in derselben Datei und zsh beim Löschen bleiben heikel."""
+    u = Umgebung(code, "r48")
+    u.daemon()
+    tsv = u.home + "/Library/Logs/KIAudit-zsh/befehle.tsv"
+    sh = P(54930, 54927, "/bin/zsh", "com.apple.zsh", rp=54927)
+    u.ev(CL, "fork", {"child": sh})
+    u.ev(sh, "exec", {"target": sh, "args": ["/bin/zsh", "-ilc", "env"]})
+    u.ev(sh, "create", {"destination_type": 0, "destination": {"existing_file": datei(tsv)}})
+    u.ev(sh, "close", {"modified": True, "target": datei(tsv)})
+    still = u.lesen("WARNUNGEN.log")
+    py = P(54931, 54927, "/usr/bin/python3", "com.apple.python3", rp=54927)
+    u.ev(CL, "fork", {"child": py})
+    u.ev(py, "exec", {"target": py, "args": ["python3"]})
+    u.ev(py, "close", {"modified": True, "target": datei(tsv)}, dt=61)
+    u.ev(sh, "unlink", {"target": datei(tsv)}, dt=61)
+    u.ende()
+    w = u.lesen("WARNUNGEN.log")
+    ok = "befehle.tsv" not in still and "geändert" in w and "gelöscht" in w
+    u.weg()
+    return ok, "Hook still, fremdes Schreiben und Löschen gewarnt" if ok else "still=%r w=%r" % (still[:200], w[:300])
+
+
 FAELLE = [("H1", fall_h1), ("H3 Datei", fall_h3_datei), ("H3 Inventar", fall_h3_inventar),
           ("M1 launchctl", fall_m1_launchctl), ("M1 Wächter", fall_m1_waechter), ("M2", fall_m2),
           ("M3", fall_m3), ("M4 unsauber", fall_m4_unsauber), ("M4 halbe Zeile", fall_m4_halbe_zeile),
@@ -1560,7 +1584,8 @@ FAELLE += [("R29 Mitternacht", fall_r29_mitternacht), ("R30 Umlaute NFD", fall_r
            ("R43 Mitteilung Neustart", fall_r43_mitteilung_neustart),
            ("R44 Bericht Sammel", fall_r44_bericht_sammel), ("R45 Uhr zurück", fall_r45_uhr_zurueck),
            ("R46 Ziel ohne Ordner", fall_r46_ziel_ohne_ordner),
-           ("R47 Bericht ohne Agent", fall_r47_bericht_ohne_agenten)]
+           ("R47 Bericht ohne Agent", fall_r47_bericht_ohne_agenten),
+           ("R48 zsh-Hook unter Agent", fall_r48_zsh_hook_unter_agent)]
 
 
 def main():

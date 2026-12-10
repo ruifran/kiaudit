@@ -48,7 +48,8 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-16"
+VERSION = "2c-17"
+ZSH_PROGRAMME = ("/bin/zsh",)  # 2c-17: Programme, deren Schreiben in befehle.tsv als Hook gilt
 UHR_ZURUECK = 120  # 2c-16: so viele Sekunden rückwärts gelten als Zurückstellen der Uhr
 
 ESLOGGER = "/usr/bin/eslogger"
@@ -329,6 +330,9 @@ class Konfig(object):
         lokal = self._lokal_laden(self.lokal_pfad)
         self.heikel = tuple(x(h) for h in list(roh.get("heikle_pfade", [])) + lokal.get("heikle_pfade", []))
         self.eigene_pfade = tuple(x(h) for h in roh.get("eigene_pfade", []))
+        # 2c-17 (Probebetrieb): Transportdatei des zsh-Hooks. Jede neue zsh legt sie an, auch eine, die Claude.app
+        # startet; das ist kein Zugriff des Agenten auf einen heiklen Pfad.
+        self.zsh_datei = nfc(x((roh.get("zsh") or {}).get("datei", "~/Library/Logs/KIAudit-zsh/befehle.tsv")))
         self.terminal_apps = tuple(roh.get("terminal_apps", []))
         self.rauschen = set((roh.get("rauschen") or {}).get("signing_ids", []))
         self.tmp_allgemein = [re.compile(r) for r in roh.get("tmp_regex_allgemein", [])]
@@ -1617,6 +1621,15 @@ class Daemon(object):
 
         heikel = any(self.k.ist_heikel(p) for p in pfade)
         profil, quelle = self.zuordnen(i)
+
+        # 2c-17: zsh schreibt über den Hook in befehle.tsv (anlegen, anhängen). Nur /bin/zsh, nur diese eine Datei,
+        # kein Löschen oder Umbenennen. Beim Agenten als Eigenbetrieb gezählt (Summenzeile im Rohprotokoll).
+        if heikel and typ in ("create", "close", "write") and not p2 and i["x"] in ZSH_PROGRAMME \
+                and nfc(p1) == self.k.zsh_datei:
+            if profil is not None:
+                self.eigen[(profil["name"], self.k.kurz(os.path.dirname(p1)))] += 1
+                self.statistik["eigenbetrieb"] += 1
+            return
 
         if profil is not None:
             return self._datei_agent(typ, profil, quelle, i, basis, ts, seq, p1, p2, ueber, aktion, heikel)
