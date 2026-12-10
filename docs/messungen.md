@@ -210,6 +210,13 @@ the system log with the long temporary name. Since 2c-18 each write gives one HI
 INFO, and the raw log keeps every event. The daily report merges identical lines of this kind into one summary line
 with a count, e.g. «9× claude-desktop, App (atomar): Agenten-Konfiguration: überschrieben … (10.12. 08:12 bis 19:40)».
 
+Trial run after installing 2c-18 (10 December, first run of `tests/werkzeuge/probebetrieb.py`): 14 notices
+«zsh-Hook meldet keine Befehle mehr, Programme laufen aber» (zsh hook reports no more commands, but programs are
+running) in two days. Each came when a Terminal window or tab was closed after more than a minute without a command:
+on exit, zsh runs `cat`, `mv`, `rm`, `touch` and `find` without a typed command (saving the session,
+`/etc/zshrc_Apple_Terminal`), and on start `path_helper`, `locale`, conda's `python` and `atuin`. Since 2c-19 the
+notice only comes if the shell is still running when the starts are evaluated; the starts stay in the terminal log.
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:

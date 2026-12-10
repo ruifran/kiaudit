@@ -48,7 +48,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-18"
+VERSION = "2c-19"
 ZSH_PROGRAMME = ("/bin/zsh",)  # 2c-17: Programme, deren Schreiben in befehle.tsv als Hook gilt
 UHR_ZURUECK = 120  # 2c-16: so viele Sekunden rückwärts gelten als Zurückstellen der Uhr
 

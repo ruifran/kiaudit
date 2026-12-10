@@ -15,7 +15,7 @@
 2026-11-16 11:33:06 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 35 Ereignisse fehlen |  | #3887–3921
 2026-11-16 11:33:06 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 2 Ereignisse fehlen |  | #3927–3928
 == ./system/2026-11-16.log
-2026-11-16 11:32:58 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-18, Nachspielen von es-test.jsonl | 
+2026-11-16 11:32:58 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-19, Nachspielen von es-test.jsonl | 
 2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 5 Ereignisse fehlen |  | #3575–3579
 2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 97 Ereignisse fehlen |  | #3587–3683
 2026-11-16 11:32:58 | WARNUNG | KIAudit | Daemon | Lücke im ES-Strom: 11 Ereignisse fehlen |  | #3685–3695

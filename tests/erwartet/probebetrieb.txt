@@ -17,8 +17,8 @@ Zu prüfen: keine Hook-Einträge trotz Programmstarts im Terminal
      1× Benutzer, x: Zugriff auf KIAudit-Dateien: geändert /Library/Logs/KIAudit/WARNUNGEN.log (16.11. 23:58)
 
 ## 4. Lücken und Unterbrüche
-- 16.11. 23:58 1 Lücke, 5 Ereignisse: nach Aufwachen (Wake 23:57:40), 2c-18
-- Daemon gestartet: 1×, Version 2c-18
+- 16.11. 23:58 1 Lücke, 5 Ereignisse: nach Aufwachen (Wake 23:57:40), 2c-19
+- Daemon gestartet: 1×, Version 2c-19
 
 ## 5. Hinweise (5)
      1× Benutzer, tccd: Datenschutz-Recht Bedienungshilfen geändert (Recht N, Art N) com.example.Tool (16.11. 23:58)
@@ -97,7 +97,7 @@ Zu prüfen: nichts
 Keine (ausser Lücken).
 
 ## 4. Lücken und Unterbrüche
-- Daemon gestartet: 1×, Version 2c-18
+- Daemon gestartet: 1×, Version 2c-19
 - 16.11. 20:20 Überwachung unterbrochen: 14 Min. nicht aktiv (Daemon gestoppt oder Mac aus) seit 2026-11-16 20:05:01
 
 ## 5. Hinweise (9)

@@ -1106,6 +1106,36 @@ def fall_r24_zsh_langer_befehl(code):
     return ok, "langer Befehl ohne falschen HINWEIS"
 
 
+def fall_r50_zsh_fenster_zu(code):
+    """R50 (2c-19, Probebetrieb): Beim Schliessen eines Terminal-Fensters startet zsh ohne eingegebenen Befehl
+    cat, mv, rm, touch, find (zshexit, /etc/zshrc_Apple_Terminal) und endet -> kein HINWEIS «zsh-Hook meldet keine
+    Befehle mehr». Eine Shell, die weiterläuft und ohne Hook-Zeile Programme startet, meldet ihn weiterhin."""
+    u, d, ordner, fremd = _zsh_umgebung(code, "r50")
+    z = d.zsh
+    login = P(500, 1, "/usr/bin/login")
+    offen, zu = P(700, 500, "/bin/zsh"), P(701, 500, "/bin/zsh")
+    u.ev(login, "fork", {"child": offen})
+    u.ev(login, "fork", {"child": zu})
+    t0 = u.t
+    for sh in (700, 701):
+        z.zeile("K1\t%.3f\t%d\t500\tttys00%d\tS\t1" % (t0, sh, sh - 700))
+        for k, p in enumerate(("path_helper", "locale", "python", "dirname", "atuin")):
+            z.es_exec(t0 - 1 + k * 0.1, 9000 + sh * 10 + k, [sh], p, "/usr/bin/" + p, "Benutzer", "Terminal", None)
+    z.takt(t0 + 30)
+    for k, p in enumerate(("cat", "mv", "rm", "touch", "find")):
+        z.es_exec(t0 + 100 + k * 0.1, 9500 + k, [701], p, "/bin/" + p, "Benutzer", "Terminal", None)
+        z.es_exec(t0 + 100 + k * 0.1, 9600 + k, [700], "sleep", "/bin/sleep", "Benutzer", "Terminal", None)
+    u.t = t0 + 101
+    u.ev(zu, "exit", {"stat": 0})
+    z.takt(t0 + 200)
+    u.ende()
+    s = u.lesen("system/2026-11-16.log")
+    hin = [x for x in s.splitlines() if "meldet keine Befehle mehr" in x]
+    ok = len(hin) == 1 and "zsh pid 700" in hin[0]
+    u.weg()
+    return ok, "Fenster zu ohne HINWEIS, laufende Shell ohne Hook mit HINWEIS" if ok else "hin=%r" % hin
+
+
 def fall_r25_lokal_conf(code):
     """R25 (Mistral 4.1): agenten-lokal.conf ergänzt heikle Pfade; eine kaputte Datei stoppt den Daemon nicht.
     Der Installer legt sie nur an, wenn sie fehlt."""
@@ -1617,7 +1647,7 @@ FAELLE += [("R29 Mitternacht", fall_r29_mitternacht), ("R30 Umlaute NFD", fall_r
            ("R46 Ziel ohne Ordner", fall_r46_ziel_ohne_ordner),
            ("R47 Bericht ohne Agent", fall_r47_bericht_ohne_agenten),
            ("R48 zsh-Hook unter Agent", fall_r48_zsh_hook_unter_agent),
-           ("R49 Konfig atomar", fall_r49_konfig_atomar)]
+           ("R49 Konfig atomar", fall_r49_konfig_atomar), ("R50 zsh Fenster zu", fall_r50_zsh_fenster_zu)]
 
 
 def main():
