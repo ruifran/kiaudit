@@ -24,5 +24,6 @@
 | 09.12.2026 | `73849dc` | KIAudit 2c-16: Antigravity-Ordner ganz als Eigenbetrieb; Korrekturen aus der Gesamtprüfung von 2c-15 (Antigravity, Mistral) |
 | 10.12.2026 | `6c934f6` | KIAudit 2c-17: zsh-Hook legt befehle.tsv an, keine WARNUNG mehr unter Claude.app |
 | 10.12.2026 | `fa1e20d` | KIAudit 2c-18: atomares Schreiben der Agenten-Konfiguration als eine HINWEIS-Zeile, Sammelzeile im Tagesbericht |
+| 10.12.2026 | `b3792d7` | KIAudit 2c-19: kein HINWEIS «zsh-Hook meldet keine Befehle mehr» beim Schliessen eines Terminal-Fensters |
 
 Ab 2c-1r stehen die Einzelheiten jeder Version in [CHANGELOG.md](CHANGELOG.md). Neue Versionen: dort beschreiben und hier eine Zeile ergänzen.
