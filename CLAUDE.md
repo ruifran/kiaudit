@@ -27,6 +27,7 @@ bash tests/alle_tests.sh          # alles, ohne root, auch unter Linux
 bash tests/alle_tests.sh --neu    # Referenzen neu schreiben, nur nach gewollten Änderungen
 python3 tests/test_2c.py --code <ordner>   # Audit- und Review-Fälle gegen einen anderen Stand
 python3 tests/lasttest.py                  # synthetischer Lasttest
+python3 tests/werkzeuge/probebetrieb.py    # «kicheck»: Zusammenfassung für den Probebetrieb (nur lesen, auf dem Mac)
 ```
 
 Nachspielen einer Aufnahme von Hand:

@@ -202,6 +202,15 @@ bash tests/alle_tests.sh
 
 The installer and the starter binary can only be tested on a real Mac.
 
+For the trial run, `tests/werkzeuge/probebetrieb.py` summarises the logs since its last run: daemon and eslogger
+health, hash chain, warnings marked «NEU» (new: not seen in the 7 days before), gaps compared with wake times from
+`pmset -g log`, notices, terminal, busiest folders and a per-day trend. It only reads, needs no sudo (admin account)
+and writes the summary to `~/Projekte/KIAudit-Archiv/probebetrieb/` (`--ausgabe`). It is not part of the installation.
+
+```sh
+/usr/bin/python3 -I tests/werkzeuge/probebetrieb.py
+```
+
 ## Limitations
 
 In short, KIAudit is **not**:
