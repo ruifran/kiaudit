@@ -152,6 +152,16 @@ bash tests/alle_tests.sh
 
 Installer und Startprogramm lassen sich nur auf einem echten Mac prüfen.
 
+Für den Probebetrieb fasst `tests/werkzeuge/probebetrieb.py` die Protokolle seit dem letzten Lauf zusammen: Gesundheit
+von Daemon und eslogger, Hash-Kette, Warnungen mit «NEU» (in den 7 Tagen davor nicht vorgekommen), Lücken im
+Vergleich mit den Aufwachzeiten aus `pmset -g log`, Hinweise, Terminal, häufigste Ordner und Verlauf pro Tag. Es liest
+nur, braucht kein sudo (Admin-Konto) und schreibt die Zusammenfassung nach `~/Projekte/KIAudit-Archiv/probebetrieb/`
+(`--ausgabe`). Es ist kein Teil der Installation.
+
+```sh
+/usr/bin/python3 -I tests/werkzeuge/probebetrieb.py
+```
+
 ## Grenzen
 
 Kurz gesagt ist KIAudit **nicht**:

@@ -9,6 +9,7 @@
 # 4. Ein Fall pro Audit-Korrektur (test_2c.py), dazu die Fälle aus dem Review (2c-2)
 # 5. Synthetischer Lasttest (lasttest.py): Durchsatz und begrenzter Prozessbaum
 # 6. Installer: Prüfkopie enthält alle Dateien aus PRUEFSUMMEN.sha256 (2c-7)
+# 7. Lese-Skript für den Probebetrieb (werkzeuge/probebetrieb.py, «kicheck»)
 set -u
 cd "$(dirname "$0")" || exit 1
 CODE=../kiaudit
@@ -92,6 +93,28 @@ if [[ -s $T/listen.sh && ! -s $T/install.diff ]] && grep -q '^KOPIEREN=(' "$T/li
 else
   echo "  FEHLER  Prüfkopie und PRUEFSUMMEN.sha256 passen nicht zusammen:"; sed 's/^/    /' "$T/install.diff"; FEHLER=1
 fi
+
+echo "7. Lese-Skript Probebetrieb"
+# Auf der Ausgabe von Schritt 2 (Lücke, Warnungen, Kennzahlen) und Schritt 3 (Terminal, Inventar, Tagesbericht).
+# Aufwachzeiten aus einer festen pmset-Zeile: die Lücke um 23:58:07 liegt 27 s nach dem Wake.
+printf '2026-11-16 23:57:30 +0100 DarkWake            \tDarkWake from Deep Idle\n2026-11-16 23:57:40 +0100 Wake                \tWake from Deep Idle\n' > "$T/pmset.txt"
+K="python3 -B werkzeuge/probebetrieb.py --ohne-system --pruefen $CODE/kiaudit_pruefen.py"
+{ echo "== synth, 3 Tage"
+  $K --logs "$T/synth" --zustand "$T/synth/zustand.json" --home /Users/user --ausgabe "$T/kc" \
+    --jetzt "2026-11-18 20:00:00" --tage 3 --pmset "$T/pmset.txt" 2>/dev/null
+  echo "== Merker: zweiter Lauf beginnt beim ersten"
+  $K --logs "$T/synth" --zustand "$T/synth/zustand.json" --home /Users/user --ausgabe "$T/kc" \
+    --jetzt "2026-11-19 20:00:00" 2>/dev/null | head -1
+  echo "== Dateien"; (cd "$T/kc" && ls)
+  echo "== Lücke ohne Aufwachen (letzter Wake 20 Min. vorher)"
+  printf '2026-11-16 23:38:00 +0100 Wake                \tWake from Deep Idle\n' > "$T/pmset2.txt"
+  $K --logs "$T/synth" --zustand "$T/synth/zustand.json" --home /Users/user --ausgabe "$T/kc" \
+    --jetzt "2026-11-17 12:00:00" --tage 1 --pmset "$T/pmset2.txt" --nur-anzeigen | grep -E "^Zu prüfen|Ereignisse:"
+  echo "== 2b"
+  $K --logs /tmp/kiaudit-2b-test/aus --zustand /tmp/kiaudit-2b-test/aus/zustand.json \
+    --home /tmp/kiaudit-2b-test/home/user --jetzt "2026-11-16 21:00:00" --tage 1 --nur-anzeigen
+} > "$T/kc.txt" 2>&1
+vergleichen probebetrieb "$T/kc.txt"
 
 echo
 if [[ $FEHLER == 0 ]]; then echo "Alle Tests bestanden."; else echo "Es gibt FEHLER."; fi
