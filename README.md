@@ -157,8 +157,8 @@ KIAudit runs as root. Install it only from a folder that no AI agent can write t
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-17:
-   `d2b4cfd93e7f35b2a54720817ea8f41bd4f4fcc1d34db2e619711527dfbaea3b`
+   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-18:
+   `0fa2c7adeac15f9d664dd2219eae90a74fe147de2a08dcd3b77fa13ad8dee816`
    Compare it with a second source outside this repository (for example the value you noted when you
    reviewed this version). A checksum stored only next to the code protects against transfer errors, not against
    someone who can change the repository.
@@ -195,7 +195,7 @@ bash tests/alle_tests.sh
   reference output (`tests/erwartet/`). The reduced recordings produce exactly the same logs as the originals.
 - Synthetic core cases, the 2b features (zsh matching, inventory, daily report, retention), and one case per audit
   fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus 54 cases from
-  the external reviews and operation in versions 2c-2 to 2c-17 ([docs/review-2026-12.md](docs/review-2026-12.md)).
+  the external reviews and operation in versions 2c-2 to 2c-18 ([docs/review-2026-12.md](docs/review-2026-12.md)).
   Each case fails against the version before its fix.
 - A synthetic load test (`tests/lasttest.py`) checks throughput and that the process tree stays bounded. It does
   not replace a trial run on a real Mac.

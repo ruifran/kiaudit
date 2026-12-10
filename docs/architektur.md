@@ -109,6 +109,9 @@ Per profile:
   that is also in `beobachten_pfade` stays sensitive (2c-16).
 - `beobachten_pfade` (paths to watch, 2c, H3): paths inside the housekeeping area that are still reported as
   HINWEIS, e.g. `claude_desktop_config.json` (MCP servers) and `Claude Extensions/`.
+  The HINWEIS stands once, in the system log; the agent log lists the write as INFO (2c-18). An atomic write
+  (temporary file and rename) gives one line «Agenten-Konfiguration: überschrieben» with the file's name, and the
+  daily report merges identical lines into one with a count.
 - `konfig`: configuration files and folders for the inventory. For JSON with `json_schluessel` only these keys
   are compared and only names are shown (e.g. MCP server names, without arguments and tokens).
 

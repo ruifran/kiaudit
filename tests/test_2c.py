@@ -402,6 +402,37 @@ def fall_r48_zsh_hook_unter_agent(code):
     return ok, "Hook still, fremdes Schreiben und Löschen gewarnt" if ok else "still=%r w=%r" % (still[:200], w[:300])
 
 
+def fall_r49_konfig_atomar(code):
+    """R49 (2c-18, Probebetrieb): Claude.app schreibt claude_desktop_config.json mehrmals atomar -> pro Schreibvorgang
+    eine HINWEIS-Zeile «Agenten-Konfiguration: überschrieben» ohne Temp-Namen, im Agentenprotokoll INFO, im
+    Tagesbericht eine Sammelzeile mit Anzahl. Ein neuer Ordner unter Claude Extensions/ bleibt ein eigener HINWEIS."""
+    u = Umgebung(code, "r49")
+    u.daemon()
+    ordner = u.home + "/Library/Application Support/Claude/"
+    for k in range(3):
+        tmp = ordner + ".Q6L2SF6YDW.com.anthropic.claudefordesktop.claude_desktop_config.json.Ab12C%d" % k
+        u.ev(CL, "create", {"destination_type": 0, "destination": {"existing_file": datei(tmp)}}, dt=120)
+        u.ev(CL, "close", {"modified": True, "target": datei(tmp)})
+        u.ev(CL, "rename", {"source": datei(tmp), "destination_type": 0,
+                            "destination": {"existing_file": datei(ordner + "claude_desktop_config.json")}})
+    u.ev(CL, "create", {"destination_type": 0, "destination": {"existing_file":
+                        datei(ordner + "Claude Extensions/ant.dir.neu/manifest.json")}}, dt=120)
+    u.ende()
+    s = u.lesen("system/2026-11-16.log")
+    a = u.lesen("agenten/claude-desktop/2026-11-16.log")
+    md = Z.tagesbericht(u.aus, u.t - 86400, u.t + 60)[0]
+    hin = [z for z in s.splitlines() if "| HINWEIS |" in z and "Agenten-Konfiguration" in z]
+    konf = [z for z in hin if "claude_desktop_config.json" in z]
+    teil = md[md.index("## Hinweise"):md.index("## Terminal")]
+    ok = len(konf) == 3 and all("Agenten-Konfiguration: überschrieben" in z and ".Q6L2SF6YDW" not in z
+                                for z in konf) \
+        and any("ant.dir.neu" in z for z in hin) and "| HINWEIS |" not in a and a.count("überschrieben") == 3 \
+        and "- 3× claude-desktop, App (atomar): Agenten-Konfiguration: überschrieben" in teil \
+        and teil.count("claude_desktop_config.json") == 1 and "ant.dir.neu" in teil
+    u.weg()
+    return ok, "eine Zeile pro Schreibvorgang, Sammelzeile im Bericht" if ok else "s=%r teil=%r" % (s[-600:], teil)
+
+
 FAELLE = [("H1", fall_h1), ("H3 Datei", fall_h3_datei), ("H3 Inventar", fall_h3_inventar),
           ("M1 launchctl", fall_m1_launchctl), ("M1 Wächter", fall_m1_waechter), ("M2", fall_m2),
           ("M3", fall_m3), ("M4 unsauber", fall_m4_unsauber), ("M4 halbe Zeile", fall_m4_halbe_zeile),
@@ -1585,7 +1616,8 @@ FAELLE += [("R29 Mitternacht", fall_r29_mitternacht), ("R30 Umlaute NFD", fall_r
            ("R44 Bericht Sammel", fall_r44_bericht_sammel), ("R45 Uhr zurück", fall_r45_uhr_zurueck),
            ("R46 Ziel ohne Ordner", fall_r46_ziel_ohne_ordner),
            ("R47 Bericht ohne Agent", fall_r47_bericht_ohne_agenten),
-           ("R48 zsh-Hook unter Agent", fall_r48_zsh_hook_unter_agent)]
+           ("R48 zsh-Hook unter Agent", fall_r48_zsh_hook_unter_agent),
+           ("R49 Konfig atomar", fall_r49_konfig_atomar)]
 
 
 def main():

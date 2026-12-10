@@ -201,6 +201,15 @@ likely the app starting a zsh to read the user's environment, which loads the ho
 Since 2c-17, `/bin/zsh` creating or appending to exactly this file counts as housekeeping (a summary line in the raw
 log, no warning). Any other program writing it, and zsh deleting or renaming it, still raises «heikler Pfad».
 
+Trial run after installing 2c-17 (10 December): Claude.app rewrites
+`~/Library/Application Support/Claude/claude_desktop_config.json` about nine times a day, atomically (temporary file
+`.Q6L2SF6YDW.com.anthropic.claudefordesktop.claude_desktop_config.json.<6 characters>`, then rename). Each write gave
+two HINWEIS lines: one in the agent log and one «Agenten-Konfiguration: umbenannt» (agent configuration: renamed) in
+the system log with the long temporary name. Since 2c-18 each write gives one HINWEIS line in the system log,
+«Agenten-Konfiguration: überschrieben» (overwritten) with the name of the file only; the agent log keeps the write as
+INFO, and the raw log keeps every event. The daily report merges identical lines of this kind into one summary line
+with a count, e.g. «9× claude-desktop, App (atomar): Agenten-Konfiguration: überschrieben … (10.12. 08:12 bis 19:40)».
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:

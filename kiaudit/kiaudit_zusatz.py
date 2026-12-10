@@ -1018,6 +1018,29 @@ def ueberwachung_text(system):
     return "mit Lücken: " + ", ".join(teile) + pause + " (Einzelheiten unter «KIAudit selbst»)"
 
 
+def _hinweise_verdichten(hinweise):
+    """2c-18 (Probebetrieb): Gleiche HINWEIS-Zeilen zur Agenten-Konfiguration (gleicher Agent, Schreibweg, Aktion
+    und Pfad, z.B. claude_desktop_config.json rund 9× am Tag) werden zu einer Sammelzeile mit Anzahl. Sie steht
+    beim letzten Vorkommen und trägt [ts, ..., anzahl, erstes_ts]. Alle anderen Hinweise bleiben einzeln."""
+    gruppen = collections.OrderedDict()
+    for z in hinweise:
+        if z[4].startswith("Agenten-Konfiguration: "):
+            gruppen.setdefault((z[2], z[3], z[4], z[5]), []).append(z)
+    letzte = {}
+    for g in gruppen.values():
+        if len(g) > 1:
+            letzte[id(g[-1])] = g
+    aus = []
+    for z in hinweise:
+        if z[4].startswith("Agenten-Konfiguration: ") and len(gruppen[(z[2], z[3], z[4], z[5])]) > 1:
+            g = letzte.get(id(z))
+            if g is not None:
+                aus.append(list(z[:7]) + [len(g), g[0][0]])
+            continue
+        aus.append(z)
+    return aus
+
+
 def tagesbericht(logs, von, bis):
     """-> (markdown, aktiv, kurztext)"""
     tage = []
@@ -1135,7 +1158,12 @@ def tagesbericht(logs, von, bis):
     if not warnungen:
         L.append("Keine.")
     L.append("\n## Hinweise (%d)\n" % len(hinweise))
-    for z in hinweise[:50]:
+    for z in _hinweise_verdichten(hinweise)[:50]:
+        if len(z) > 7:
+            L.append("- %d× %s, %s: %s %s (%s bis %s)" % (
+                z[7], z[2], z[3], z[4], z[5], time.strftime("%d.%m. %H:%M", time.localtime(z[8])),
+                time.strftime("%H:%M", time.localtime(z[0]))))
+            continue
         L.append("- %s %s, %s: %s %s" % (time.strftime("%d.%m. %H:%M", time.localtime(z[0])), z[2], z[3], z[4], z[5]))
     if not hinweise:
         L.append("Keine.")
