@@ -21,6 +21,8 @@
 | 09.12.2026 | `8f51505` | KIAudit 2c-13: Gesamtprüfung durch Gemini und Mistral: Papierkorb, Computer Use auf heiklen Pfaden, langer Befehl im zsh-Abgleich, agenten-lokal.conf, Startreihenfolge im Installer |
 | 09.12.2026 | `8cd4702` | KIAudit 2c-14: Profil gemini-desktop (Gemini-App für macOS) |
 | 09.12.2026 | `d247f10` | KIAudit 2c-15: Prüfung durch Ausführen (Antigravity): Hash-Kette über Mitternacht, Umlaute in heiklen Pfaden, Massenwarnung gleitend, Rauschen von Antigravity |
-| 09.12.2026 | (dieser Commit) | KIAudit 2c-16: Antigravity-Ordner ganz als Eigenbetrieb; Korrekturen aus der Gesamtprüfung von 2c-15 (Antigravity, Mistral) |
+| 09.12.2026 | `73849dc` | KIAudit 2c-16: Antigravity-Ordner ganz als Eigenbetrieb; Korrekturen aus der Gesamtprüfung von 2c-15 (Antigravity, Mistral) |
+| 10.12.2026 | `6c934f6` | KIAudit 2c-17: zsh-Hook legt befehle.tsv an, keine WARNUNG mehr unter Claude.app |
+| 10.12.2026 | `fa1e20d` | KIAudit 2c-18: atomares Schreiben der Agenten-Konfiguration als eine HINWEIS-Zeile, Sammelzeile im Tagesbericht |
 
 Ab 2c-1r stehen die Einzelheiten jeder Version in [CHANGELOG.md](CHANGELOG.md). Neue Versionen: dort beschreiben und hier eine Zeile ergänzen.
