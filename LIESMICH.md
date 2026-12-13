@@ -105,8 +105,8 @@ Dateien vorher.
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-19:
-   `9c27c9501fed449c9e819e2e57f7b69b3ec56a09c76f5db0198bff6f8ac7ecac`
+   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-20:
+   `c2065db6cf05865184cca3c65e036bc013d27092ba99db2910dbcd60567cb579`
    Mit einer zweiten Quelle ausserhalb dieses Repos vergleichen (z.B. dem Wert, den du beim Durchsehen dieser
    Version notiert hast). Eine Prüfsumme, die nur neben dem Code steht, schützt vor Übertragungsfehlern, nicht vor
    jemandem, der das Repo ändern kann.
@@ -144,8 +144,8 @@ bash tests/alle_tests.sh
   Referenzausgaben (`tests/erwartet/`) verglichen. Die gekürzten Aufnahmen liefern genau dieselben Protokolle wie
   die Originale.
 - Künstliche Kernfälle, die Teile aus 2b (zsh-Abgleich, Inventar, Tagesbericht, Aufbewahrung) und ein Fall pro
-  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu 55 Fälle
-  aus den externen Reviews und dem Betrieb in den Versionen 2c-2 bis 2c-19
+  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu 56 Fälle
+  aus den externen Reviews und dem Betrieb in den Versionen 2c-2 bis 2c-20
   ([docs/review-2026-12.md](docs/review-2026-12.md)). Jeder Fall scheitert gegen die Version vor seiner Korrektur.
 - Ein synthetischer Lasttest (`tests/lasttest.py`) prüft Durchsatz und dass der Prozessbaum begrenzt bleibt. Er
   ersetzt keinen Probebetrieb auf einem echten Mac.

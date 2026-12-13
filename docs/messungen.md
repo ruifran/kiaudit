@@ -217,6 +217,14 @@ on exit, zsh runs `cat`, `mv`, `rm`, `touch` and `find` without a typed command 
 `/etc/zshrc_Apple_Terminal`), and on start `path_helper`, `locale`, conda's `python` and `atuin`. Since 2c-19 the
 notice only comes if the shell is still running when the starts are evaluated; the starts stay in the terminal log.
 
+Trial run with 2c-19 (12 December, `kicheck` on 13 December): the Gemini app writes constantly to
+`~/Library/Caches/PHTPhenotype/` and `~/Library/Caches/CCTClearcutLogger/` (Google libraries for configuration and
+telemetry). These were the most frequent folders in the agent logs, and a cache clean-up at 08:14 raised
+«Massenlöschung» (mass deletion). Since 2c-20 both folders count as housekeeping of `gemini-desktop`; other agents
+writing there are still logged. The same day, gaps in the ES stream totalling about 67,000 events (12 December
+15:02) and 145,000 events (13 December 01:30) came within about two minutes of a wake followed by a login (the
+second account at 15:02); the burst of a new session exceeds what Endpoint Security buffers.
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:

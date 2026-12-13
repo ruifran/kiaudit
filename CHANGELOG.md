@@ -3,6 +3,18 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-20 (Dezember 2026)
+
+Befund aus dem Probebetrieb mit 2c-19 (Tagesbericht 12.12., `kicheck` 13.12.). Nur Verbesserung einer bestehenden
+Funktion (Eigenbetrieb im Profil `gemini-desktop`).
+
+### Geändert
+- Die Gemini-App schreibt laufend in die Google-Bibliotheken `~/Library/Caches/PHTPhenotype/` und
+  `~/Library/Caches/CCTClearcutLogger/`. Das waren die häufigsten Ordner im Agentenprotokoll, und das Aufräumen des
+  Cache löste am 12.12. 08:14 die WARNUNG «Massenlöschung» aus. Beide Ordner zählen jetzt als Eigenbetrieb von
+  `gemini-desktop` (nur Summenzeile im Rohprotokoll). Andere Agenten bleiben dort sichtbar.
+- Test R51.
+
 ## 2c-19 (Dezember 2026)
 
 Befund aus dem Probebetrieb mit 2c-18 (erster Lauf von `kicheck`). Nur Verbesserung einer bestehenden Funktion.
