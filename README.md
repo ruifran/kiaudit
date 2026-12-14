@@ -194,7 +194,7 @@ bash tests/alle_tests.sh
 - Three real `eslogger` recordings, reduced and anonymised (`tests/aufnahmen/`), are replayed and compared with
   reference output (`tests/erwartet/`). The reduced recordings produce exactly the same logs as the originals.
 - Synthetic core cases, the 2b features (zsh matching, inventory, daily report, retention), and one case per audit
-  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus 56 cases from
+  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus 58 cases from
   the external reviews and operation in versions 2c-2 to 2c-20 ([docs/review-2026-12.md](docs/review-2026-12.md)).
   Each case fails against the version before its fix.
 - A synthetic load test (`tests/lasttest.py`) checks throughput and that the process tree stays bounded. It does
@@ -206,6 +206,9 @@ For the trial run, `tests/werkzeuge/probebetrieb.py` summarises the logs since i
 health, hash chain, warnings marked «NEU» (new: not seen in the 7 days before), gaps compared with wake times from
 `pmset -g log`, notices, terminal, busiest folders and a per-day trend. It only reads, needs no sudo (admin account)
 and writes the summary to `~/Projekte/KIAudit-Archiv/probebetrieb/` (`--ausgabe`). It is not part of the installation.
+Everything that needs a look is listed at the top under «Zu prüfen» (to check). Because agents may be able to write to
+that folder, the script never follows a symlink there and flags a marker (`letzter-lauf.txt`) that does not match the
+last saved summary.
 
 ```sh
 /usr/bin/python3 -I tests/werkzeuge/probebetrieb.py

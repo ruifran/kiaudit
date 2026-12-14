@@ -144,7 +144,7 @@ bash tests/alle_tests.sh
   Referenzausgaben (`tests/erwartet/`) verglichen. Die gekürzten Aufnahmen liefern genau dieselben Protokolle wie
   die Originale.
 - Künstliche Kernfälle, die Teile aus 2b (zsh-Abgleich, Inventar, Tagesbericht, Aufbewahrung) und ein Fall pro
-  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu 56 Fälle
+  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu 58 Fälle
   aus den externen Reviews und dem Betrieb in den Versionen 2c-2 bis 2c-20
   ([docs/review-2026-12.md](docs/review-2026-12.md)). Jeder Fall scheitert gegen die Version vor seiner Korrektur.
 - Ein synthetischer Lasttest (`tests/lasttest.py`) prüft Durchsatz und dass der Prozessbaum begrenzt bleibt. Er
@@ -156,7 +156,9 @@ Für den Probebetrieb fasst `tests/werkzeuge/probebetrieb.py` die Protokolle sei
 von Daemon und eslogger, Hash-Kette, Warnungen mit «NEU» (in den 7 Tagen davor nicht vorgekommen), Lücken im
 Vergleich mit den Aufwachzeiten aus `pmset -g log`, Hinweise, Terminal, häufigste Ordner und Verlauf pro Tag. Es liest
 nur, braucht kein sudo (Admin-Konto) und schreibt die Zusammenfassung nach `~/Projekte/KIAudit-Archiv/probebetrieb/`
-(`--ausgabe`). Es ist kein Teil der Installation.
+(`--ausgabe`). Es ist kein Teil der Installation. Alles, was angeschaut werden muss, steht oben unter «Zu prüfen».
+Weil Agenten in diesen Ordner schreiben können, folgt das Skript dort keinem Symlink und meldet einen Merker
+(`letzter-lauf.txt`), der nicht zur letzten gespeicherten Zusammenfassung passt.
 
 ```sh
 /usr/bin/python3 -I tests/werkzeuge/probebetrieb.py
