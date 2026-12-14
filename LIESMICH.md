@@ -14,8 +14,35 @@ Grundlage ist Apples Endpoint Security über `/usr/bin/eslogger`. KIAudit läuft
 die Standardbibliothek von Python 3.9 aus macOS und baut nie eine Netzwerkverbindung auf.
 
 > **Stand: experimentell.** KIAudit ist mit echten `eslogger`-Aufnahmen und künstlichen Ereignissen getestet
-> (siehe [Tests](#tests)). Seit Dezember 2026 läuft es auf einem echten Mac im Probebetrieb. Lies den Code, bevor du
-> etwas installierst, das als root läuft.
+> (siehe [Tests](#tests)). Version 2c-20 läuft auf einem echten Mac, der Probebetrieb begann am 9. Dezember 2026
+> (siehe [Probebetrieb bisher](#probebetrieb-bisher)). Lies den Code, bevor du etwas installierst, das als root läuft.
+
+## Probebetrieb bisher
+
+KIAudit läuft seit dem 9. Dezember 2026 auf dem Mac des Autors (macOS 27, ein Admin-Konto und ein zweites
+Testkonto), mit Claude Desktop, Claude Code, der Gemini-App mit Google Antigravity und Ollama. Die Protokolle werden
+täglich mit `tests/werkzeuge/probebetrieb.py` geprüft. Bisher:
+
+- **Ein neuer Agent wurde ohne neues Profil erkannt.** Als Google Antigravity KIAudit auf dem Mac prüfte, ordnete
+  KIAudit seinen Helfer (`agy` in der Gemini-App) vom ersten Ereignis an dem Profil der Gemini-App zu. Seine eigenen
+  Arbeitsdateien unter `~/.gemini/antigravity/` lösten zuerst Warnungen aus; seit 2c-16 gelten sie als Eigenbetrieb,
+  Schreibzugriffe auf seine Einstellungen (`~/.gemini/config/`, Sandbox-Profile) bleiben eine WARNUNG.
+- **Fehlalarme zeigten sich schnell und wurden behoben.** Eine von Claude Desktop gestartete Shell legte KIAudits
+  eigene Terminal-Datei an und löste eine Warnung aus; das Schliessen eines Terminalfensters gab einen HINWEIS zum
+  zsh-Hook; das Aufräumen der Google-Caches durch die Gemini-App sah wie eine Massenlöschung aus; jeder
+  Schreibvorgang von `claude_desktop_config.json` gab zwei HINWEISE. Jeder Fall wurde innert eines Tages behoben,
+  mit einem Testfall, der gegen die Vorversion fehlschlägt (2c-17 bis 2c-20, siehe [CHANGELOG.md](CHANGELOG.md)).
+- **Lücken werden gemeldet, nicht versteckt.** Nach dem Aufwachen, besonders mit Anmeldung, verwirft Endpoint
+  Security Ereignisse (bis etwa 145 000 auf einmal). Diese Lücken stehen im Protokoll; die tägliche Prüfung gleicht
+  sie mit den Aufwachzeiten aus `pmset -g log` ab.
+- **Last.** Die stärksten 10 Minuten bisher brachten etwa 1,3 Millionen Ereignisse (ein Morgen mit Office-Update);
+  der Daemon hielt ohne Lücke Schritt, mit höchstens 53 wartenden Ereignissen und etwa 31 MB Speicher.
+- **Externe Prüfungen.** Neben Claude, das den grössten Teil des Codes schrieb, haben ChatGPT, Mistral, Gemini,
+  DeepSeek und Google Antigravity den Code geprüft oder getestet; die Befunde stehen in
+  [docs/review-2026-12.md](docs/review-2026-12.md).
+
+Ein Agent, der etwas Unerwartetes tat, ist bisher nicht aufgefallen. Dafür ist ein Protokoll da, es heisst aber
+auch, dass die Warnungen bisher vor allem durch Tests geprüft sind, nicht durch echte Vorfälle.
 
 ## Warum
 
