@@ -1,14 +1,15 @@
 == synth, 3 Tage
-KIAudit Probebetrieb: 15.11. 20:00 bis 18.11. 20:00
+KIAudit Probebetrieb: 15.11. 20:00 bis 18.11. 20:00 (Zeitraum; Abschnitte 1, 2, 9: auch die Tage davor)
 Zu prüfen: keine Hook-Einträge trotz Programmstarts im Terminal
 
 ## 1. Gesundheit
 - Dienste, eslogger, Aufwachzeiten: nicht geprüft (--ohne-system)
 - Platz: KIAudit gesamt 0.0 MB, Rohdateien 3
-- Kennzahlen 2026-11-18 (Höchstwerte): ereignisse_10min 115, luecke_ereignisse 5, baum 14
+- Höchstwerte 2026-11-18: Ereignisse/10 Min. 115, Prozessbaum 14
+  (alle 10 Min. aus dem Rohprotokoll; Lücken pro Tag siehe Abschnitt 9)
 
 ## 2. Hash-Kette
-- intakt; über alle Rohdateien 1 Pausen ohne Puls (Ruhezustand), 1 gemeldete Lücken
+- intakt; über alle Rohdateien (nicht nur Zeitraum) 1 Pausen ohne Puls (Ruhezustand), 1 gemeldete Lücken
 
 ## 3. Warnungen ohne Lücken (4, keine Vortage: ohne NEU-Markierung)
      1× gemini-cli, CLI: heikler Pfad: geändert ~/.zshrc (16.11. 23:58)
@@ -39,13 +40,13 @@ Zu prüfen: keine Hook-Einträge trotz Programmstarts im Terminal
 - 1 gemini-cli, CLI: ~/
 - 1 gemini-cli, CLI: ~/proj/node_modules/x/
 - 1 gemini-cli, CLI: ~/proj/alt/
-- 1 gemini-cli, Hintergrund: ~/Library/LaunchAgents/com.x.agent.plist → ~/proj/
+- 1 gemini-cli, Hintergrund: ~/proj/
 - 1 github-copilot, App: (Programmstarts)
 
 ## 8. Hintergrund-Inventar (1 Änderungen)
 - 16.11. 23:58 gemini-cli LaunchAgent registriert: ~/Library/LaunchAgents/com.x.agent.plist → ~/proj/run.sh
 
-## 9. Verlauf pro Tag
+## 9. Verlauf pro Tag (7 Tage, auch vor dem Zeitraum)
 Tag        | Warn | Lücken (Ereign.) | Hinw | Agent-Zeilen | Hook | Roh MB | max Ereign./10 Min
 2026-11-12 |    0 |   0 (     0)     |    0 |            0 |    0 |      - | -
 2026-11-13 |    0 |   0 (     0)     |    0 |            0 |    0 |      - | -
@@ -60,18 +61,18 @@ Tag        | Warn | Lücken (Ereign.) | Hinw | Agent-Zeilen | Hook | Roh MB | ma
 Keiner im Zeitraum (nur an Tagen mit Agenten-Aktivität).
 
 == Merker: zweiter Lauf beginnt beim ersten
-KIAudit Probebetrieb: 18.11. 20:00 bis 19.11. 20:00
+KIAudit Probebetrieb: 18.11. 20:00 bis 19.11. 20:00 (Zeitraum; Abschnitte 1, 2, 9: auch die Tage davor)
 == Dateien
 2026-11-18_2000.txt
 2026-11-19_2000.txt
 letzter-lauf.txt
 == Von Hand: NEU gegen Vortag, Lücken nach Start, unter älterer Version und ohne Aufwachen
-Zu prüfen: Rohprotokoll nicht lesbar; neue Warnung: gemini-cli, heikler Pfad: geändert; Lücke ohne Aufwachen 20.11. 10:30
+Zu prüfen: Rohprotokoll nicht lesbar; Hash-Kette nicht prüfbar; 2 neue Warnungen: claude-desktop, heikler Pfad: angelegt; gemini-cli, heikler Pfad: geändert; 1 Lücke ohne Aufwachen (20.11. 10:30)
 ## 2. Hash-Kette
 - nicht prüfbar: /nicht/da/pruefen.py fehlt
 
 ## 3. Warnungen ohne Lücken (2, NEU = in den 7 Tagen davor nicht vorgekommen)
-     1× claude-desktop, App: heikler Pfad: angelegt ~/.ssh/b (20.11. 11:00)
+NEU  1× claude-desktop, App: heikler Pfad: angelegt ~/.ssh/b (20.11. 11:00)
 NEU  1× gemini-cli, CLI: heikler Pfad: geändert ~/.zshrc (20.11. 11:05)
 
 ## 4. Lücken und Unterbrüche
@@ -79,19 +80,21 @@ NEU  1× gemini-cli, CLI: heikler Pfad: geändert ~/.zshrc (20.11. 11:05)
 - 20.11. 10:00 2 Lücken, 10 Ereignisse: nach Daemon-Start, 2c-18
 - 20.11. 10:30 1 Lücke, 12 Ereignisse: OHNE AUFWACHEN, prüfen, 2c-18
 - Daemon gestartet: 2×, Versionen 2c-17 → 2c-18
+- 20.11. 09:50 Daemon beendet SIGTERM
 
 ## 5. Hinweise (1)
 == 2b
-KIAudit Probebetrieb: 15.11. 21:00 bis 16.11. 21:00
-Zu prüfen: nichts
+KIAudit Probebetrieb: 15.11. 21:00 bis 16.11. 21:00 (Zeitraum; Abschnitte 1, 2, 9: auch die Tage davor)
+Zu prüfen: zsh-Hook meldet keine Befehle mehr
 
 ## 1. Gesundheit
 - Dienste, eslogger, Aufwachzeiten: nicht geprüft (--ohne-system)
 - Platz: KIAudit gesamt 0.0 MB, Rohdateien 1
-- Kennzahlen 2026-11-16 (Höchstwerte): ereignisse_10min 3, luecke_ereignisse 0, baum 48
+- Höchstwerte 2026-11-16: Ereignisse/10 Min. 89, Prozessbaum 48
+  (alle 10 Min. aus dem Rohprotokoll; Lücken pro Tag siehe Abschnitt 9)
 
 ## 2. Hash-Kette
-- intakt; über alle Rohdateien 9 Pausen ohne Puls (Ruhezustand), 0 gemeldete Lücken
+- intakt; über alle Rohdateien (nicht nur Zeitraum) 9 Pausen ohne Puls (Ruhezustand), 0 gemeldete Lücken
 
 ## 3. Warnungen ohne Lücken (0, keine Vortage: ohne NEU-Markierung)
 Keine (ausser Lücken).
@@ -123,12 +126,12 @@ Keine (ausser Lücken).
 ## 8. Hintergrund-Inventar (6 Änderungen)
 - 1× Benutzer: Hintergrundprozess beendet
 - 16.11. 18:00 KIAudit Ausgangslage aufgenommen: 2 Hintergrundprozesse, 1 Agenten-Prozesse, 2 Ports, 0 launchd-Dateien
-- 16.11. 18:15 claude-desktop Agenten-Prozess läuft abgekoppelt weiter: /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/mcp/server.py --port 8765 (Starter: discla
+- 16.11. 18:15 claude-desktop Agenten-Prozess läuft abgekoppelt weiter: /usr/bin/python3 /tmp/kiaudit-2b-test/home/user/mcp/server.py --port 8765 (Starter: discl…
 - 16.11. 18:15 claude-desktop Port offen (alle Schnittstellen): TCP *:8765 /usr/bin/python3 (Starter: disclaimer (pid 800))
 - 16.11. 20:30 unbekannt launchd-Datei neu: ~/Library/LaunchAgents/com.beispiel.agent.plist (com.beispiel.agent → /Users/user/run.sh)
 - 16.11. 20:30 claude-code Konfiguration geändert: ~/.claude.json (mcpServers neu: web)
 
-## 9. Verlauf pro Tag
+## 9. Verlauf pro Tag (7 Tage, auch vor dem Zeitraum)
 Tag        | Warn | Lücken (Ereign.) | Hinw | Agent-Zeilen | Hook | Roh MB | max Ereign./10 Min
 2026-11-10 |    0 |   0 (     0)     |    0 |            0 |    0 |      - | -
 2026-11-11 |    0 |   0 (     0)     |    0 |            0 |    0 |      - | -
@@ -136,9 +139,27 @@ Tag        | Warn | Lücken (Ereign.) | Hinw | Agent-Zeilen | Hook | Roh MB | ma
 2026-11-13 |    0 |   0 (     0)     |    0 |            0 |    0 |      - | -
 2026-11-14 |    0 |   0 (     0)     |    0 |            0 |    0 |      - | -
 2026-11-15 |    0 |   0 (     0)     |    0 |            0 |    0 |      - | -
-2026-11-16 |    0 |   0 (     0)     |    9 |            4 |    8 |    0.0 | 3
+2026-11-16 |    0 |   0 (     0)     |    9 |            4 |    8 |    0.0 | 89
 (Roh MB mit z = gepackt)
 
 ## 10. Tagesberichte
 - 2026-11-16 Kurz: claude-desktop: 3 Dateien, 1 Programm; 0 Warnungen
 
+== Fälle aus der Prüfung vom 14.12.2026 (test_kicheck.py)
+Wake Requests / FullWake     Zu prüfen: Rohprotokoll nicht lesbar; Hash-Kette fehlerhaft; 1 Lücke ohne Aufwachen (20.11. 10:00)
+Daemon-Ereignisse            Zu prüfen: Rohprotokoll nicht lesbar; Hash-Kette fehlerhaft; Überwachung unterbrochen, nicht sauber beendet; Rückstau: N von N Blöcken in der Warteschlange; eslogger beendet
+NEU ab Gruppe 26             Zu prüfen: Rohprotokoll nicht lesbar; Hash-Kette fehlerhaft; 31 neue Warnungen: claude-code, heikler Pfad: geändert; gemini-cli, heikler Pfad: angelegt; 21× Agenten-Konfiguration überschrieben am 20.11. durch claude-desktop
+  Abschnitt 3 zuerst         NEU  2× claude-code, CLI: heikler Pfad: geändert ~/.ssh/ab (20.11. 10:00 bis 20.11. 10:00)
+Gruppen Hash-Ordner gleich   True
+Gruppen Datei im Ordner      True
+Gruppe Umbenennen            ~/.gemini/config/config.json
+Gruppe Port                  TCP *:N /tmp/
+Kalendertage Sommerzeit      2026-03-28,2026-03-29,2026-03-30
+Kette verändert              Zu prüfen: Hash-Kette fehlerhaft
+Merker normal                Zu prüfen: Rohprotokoll nicht lesbar; Hash-Kette fehlerhaft
+Merker verschoben            Zu prüfen: Zeitraum nur 1 Min. (normal nur, wenn kicheck kurz vorher lief; sonst Merker prüfen); Merker 20.11. 21:59 passt nicht zur letzten Zusammenfassung 20.11. 20:00; Rohprotokoll nicht lesbar; Hash-Kette fehlerhaft
+Merker Zukunft               Zu prüfen: Merker liegt in der Zukunft; Rohprotokoll nicht lesbar; Hash-Kette fehlerhaft
+Ausgabe über Symlink         rc=1, fremd=[]
+Name schon vorhanden         rc=1, True
+Steuerzeichen                1× x, CLI: heikler Pfad: angelegt ~/a\x1b[2Jb\x0dc (20.11. 12:00)
+--tage 0                     rc=2

@@ -225,6 +225,12 @@ writing there are still logged. The same day, gaps in the ES stream totalling ab
 15:02) and 145,000 events (13 December 01:30) came within about two minutes of a wake followed by a login (the
 second account at 15:02); the burst of a new session exceeds what Endpoint Security buffers.
 
+Check of `kicheck` on 14 December (Antigravity ran it on the Mac): in `pmset -g log` over 7 days, 898 of 1,834 lines
+the script took for a wake were «Wake Requests» (scheduled wake requests while the Mac is awake), and 38 «FullWake»
+lines were missed. Since then only «Wake», «DarkWake» and «FullWake» count. The window after a wake stays at 2 minutes
+(decision 14 December). The hourly «Kennzahlen» line in the system log holds one 10-minute sample per hour; `kicheck`
+now reads the maxima from the raw log, where a value is written every 10 minutes.
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:

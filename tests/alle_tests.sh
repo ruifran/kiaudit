@@ -9,7 +9,7 @@
 # 4. Ein Fall pro Audit-Korrektur (test_2c.py), dazu die Fälle aus dem Review (2c-2)
 # 5. Synthetischer Lasttest (lasttest.py): Durchsatz und begrenzter Prozessbaum
 # 6. Installer: Prüfkopie enthält alle Dateien aus PRUEFSUMMEN.sha256 (2c-7)
-# 7. Lese-Skript für den Probebetrieb (werkzeuge/probebetrieb.py, «kicheck»)
+# 7. Lese-Skript für den Probebetrieb (werkzeuge/probebetrieb.py, «kicheck», Fälle in test_kicheck.py)
 set -u
 cd "$(dirname "$0")" || exit 1
 CODE=../kiaudit
@@ -130,6 +130,9 @@ K="python3 -B werkzeuge/probebetrieb.py --ohne-system --pruefen $CODE/kiaudit_pr
   echo "== 2b"
   $K --logs /tmp/kiaudit-2b-test/aus --zustand /tmp/kiaudit-2b-test/aus/zustand.json \
     --home /tmp/kiaudit-2b-test/home/user --jetzt "2026-11-16 21:00:00" --tage 1 --nur-anzeigen
+  echo "== Fälle aus der Prüfung vom 14.12.2026 (test_kicheck.py)"
+  mkdir -p "$T/kf"
+  python3 -B test_kicheck.py "$T/kf" "$T/synth" "$CODE/kiaudit_pruefen.py"
 } > "$T/kc.txt" 2>&1
 vergleichen probebetrieb "$T/kc.txt"
 
