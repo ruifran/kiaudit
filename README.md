@@ -14,8 +14,9 @@ It is built on Apple's Endpoint Security framework via `/usr/bin/eslogger`, runs
 only the Python 3.9 standard library that ships with macOS, and never opens a network connection.
 
 > **Status: experimental.** KIAudit has been tested by replaying real `eslogger` recordings and synthetic events
-> (see [Tests](#tests)). It has been running on one real Mac since December 2026 (trial run). Expect rough edges. Read the code
-> before you install anything that runs as root.
+> (see [Tests](#tests)). Version 2c-20 runs on one real Mac; the trial run started on 9 December 2026 (see
+> [Trial run so far](#trial-run-so-far)). Expect rough edges. Read the code before you install anything that runs
+> as root.
 
 Code, comments and log output are in German. The documentation in `docs/` is in English; a German overview is in
 [LIESMICH.md](LIESMICH.md).
@@ -93,6 +94,32 @@ Kurz: claude-code: 1 Datei, 0 Programme; claude-desktop: 1846 Dateien, 3 Program
 `Überwachung: mit Lücken` = monitoring with gaps, `mcpServers neu: web` = new MCP server "web",
 `launchd-Datei neu` = new launchd file (`unbekannt`: the inventory does not know who added it).
 The mass deletion line names the threshold (50), not the number of files.
+
+## Trial run so far
+
+KIAudit has run on the author's Mac (macOS 27, one admin account plus a second test account) since 9 December
+2026 (installed that day), with Claude Desktop, Claude Code, the Gemini app with Google Antigravity, and Ollama installed. The logs are
+checked every day with `tests/werkzeuge/probebetrieb.py`. What happened so far:
+
+- **A new agent was recognised without a new profile.** When Google Antigravity ran on the Mac to review KIAudit,
+  its helper (`agy` inside the Gemini app) was attributed to the Gemini app's profile from the first event. Its own
+  working files below `~/.gemini/antigravity/` first raised warnings; since 2c-16 they count as its own operation,
+  while writes to its settings (`~/.gemini/config/`, sandbox profiles) still raise a warning.
+- **False alarms showed up quickly and were fixed.** A shell started by Claude Desktop touched KIAudit's own
+  terminal log and raised a warning; closing a terminal window raised a notice about the zsh hook; the Gemini app
+  clearing its Google caches looked like a mass deletion; each write of `claude_desktop_config.json` produced two
+  notices. Each was fixed within a day, with a test case that fails against the previous version
+  (2c-17 to 2c-20, see [CHANGELOG.md](CHANGELOG.md)).
+- **Gaps are reported, not hidden.** After waking from sleep, especially with a login, Endpoint Security drops
+  events (up to about 145,000 at once). These gaps appear in the logs; the daily check matches them with wake times
+  from `pmset -g log`.
+- **Load.** The busiest 10 minutes so far had about 1.3 million events (a morning with an Office update); the
+  daemon kept up without a gap, with at most 53 events queued and about 31 MB of memory.
+- **External reviews.** Besides Claude, which wrote most of the code, ChatGPT, Mistral, Gemini, DeepSeek and
+  Google Antigravity reviewed or tested it; their findings are in [docs/review-2026-12.md](docs/review-2026-12.md).
+
+It has not yet caught an agent doing something unexpected. That is the point of a log, but it also means the
+warnings have so far mostly been tested by tests, not by real incidents.
 
 ## What it does
 
