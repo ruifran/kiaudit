@@ -1136,6 +1136,39 @@ def fall_r50_zsh_fenster_zu(code):
     return ok, "Fenster zu ohne HINWEIS, laufende Shell ohne Hook mit HINWEIS" if ok else "hin=%r" % hin
 
 
+def fall_r51_gemini_caches(code):
+    """R51 (2c-20, Probebetrieb 12.12.): Die Gemini-App räumt ~/Library/Caches/PHTPhenotype/ und
+    ~/Library/Caches/CCTClearcutLogger/ auf (60 Löschungen in einer Minute) -> keine WARNUNG Massenlöschung, keine
+    Zeile im Agentenprotokoll. 60 Löschungen in einem anderen Ordner geben weiterhin die WARNUNG, und die VM
+    (claude-desktop) bleibt in den Google-Caches sichtbar."""
+    u = Umgebung(code, "r51")
+    u.daemon()
+    app = "/Applications/Gemini.app/Contents/"
+    gm = P(6400, 1, app + "MacOS/Gemini", "com.google.GeminiMacOS", "EQHXZ8M8AV")
+    u.exe[6400] = gm["executable"]["path"]
+    for k in range(30):
+        u.ev(gm, "unlink", {"target": datei(u.home + "/Library/Caches/PHTPhenotype/flat_file/committed/f%02d" % k)},
+             dt=0.5)
+        u.ev(gm, "unlink", {"target": datei(u.home + "/Library/Caches/CCTClearcutLogger/0/327-x/log%02d" % k)},
+             dt=0.5)
+    u.t += 120
+    still = "Massenlöschung" not in u.lesen("WARNUNGEN.log")
+    vm = VM(6401)
+    u.exe[6401] = VM_EXE
+    u.ev(vm, "close", {"modified": True, "target": datei(u.home + "/Library/Caches/PHTPhenotype/fremd.pb")}, dt=1)
+    u.t += 120
+    for k in range(60):
+        u.ev(gm, "unlink", {"target": datei(u.home + "/Dokumente/Projekt/d%02d.txt" % k)}, dt=0.5)
+    u.ende()
+    w = u.lesen("WARNUNGEN.log")
+    agenten = u.alle()
+    ok = still and "Massenlöschung" in w and "Dokumente/Projekt" in agenten and "fremd.pb" in agenten and \
+        "flat_file/committed/f00" not in agenten and "327-x/log00" not in agenten
+    u.weg()
+    return ok, "Google-Caches still, andere Ordner und andere Agenten sichtbar" if ok else \
+        "still=%s w=%r" % (still, w[:300])
+
+
 def fall_r25_lokal_conf(code):
     """R25 (Mistral 4.1): agenten-lokal.conf ergänzt heikle Pfade; eine kaputte Datei stoppt den Daemon nicht.
     Der Installer legt sie nur an, wenn sie fehlt."""
@@ -1647,7 +1680,8 @@ FAELLE += [("R29 Mitternacht", fall_r29_mitternacht), ("R30 Umlaute NFD", fall_r
            ("R46 Ziel ohne Ordner", fall_r46_ziel_ohne_ordner),
            ("R47 Bericht ohne Agent", fall_r47_bericht_ohne_agenten),
            ("R48 zsh-Hook unter Agent", fall_r48_zsh_hook_unter_agent),
-           ("R49 Konfig atomar", fall_r49_konfig_atomar), ("R50 zsh Fenster zu", fall_r50_zsh_fenster_zu)]
+           ("R49 Konfig atomar", fall_r49_konfig_atomar), ("R50 zsh Fenster zu", fall_r50_zsh_fenster_zu),
+           ("R51 Gemini-Caches", fall_r51_gemini_caches)]
 
 
 def main():
