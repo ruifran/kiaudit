@@ -35,8 +35,12 @@ täglich mit `tests/werkzeuge/probebetrieb.py` geprüft. Bisher:
 - **Lücken werden gemeldet, nicht versteckt.** Nach dem Aufwachen, besonders mit Anmeldung, verwirft Endpoint
   Security Ereignisse (bis etwa 145 000 auf einmal). Diese Lücken stehen im Protokoll; die tägliche Prüfung gleicht
   sie mit den Aufwachzeiten aus `pmset -g log` ab.
-- **Last.** Die stärksten 10 Minuten bisher brachten etwa 1,3 Millionen Ereignisse (ein Morgen mit Office-Update);
-  der Daemon hielt ohne Lücke Schritt, mit höchstens 53 wartenden Ereignissen und etwa 31 MB Speicher.
+- **Last.** Die stärksten 10 Minuten bisher brachten etwa 2,3 Millionen Ereignisse (die Nacht eines macOS-Updates,
+  15. Dezember); der Daemon hielt ohne Lücke Schritt, mit höchstens 327 wartenden Ereignissen und etwa 34 MB Speicher.
+- **Erstes macOS-Update.** Am 15. Dezember aktualisierte sich der Mac in der Nacht von macOS 27.2.1 auf 27.3.
+  KIAudit protokollierte den Neustart als Unterbruch von 7 Minuten und startete von selbst wieder. Der Funktionstest
+  nach dem Update (siehe [Installation](#installation)) war grün: Eine von Claude angelegte
+  Datei wurde weiterhin `claude-desktop` zugeordnet, die Hash-Kette war intakt.
 - **Externe Prüfungen.** Neben Claude, das den grössten Teil des Codes schrieb, haben ChatGPT, Mistral, Gemini,
   DeepSeek und Google Antigravity den Code geprüft oder getestet; die Befunde stehen in
   [docs/review-2026-12.md](docs/review-2026-12.md).

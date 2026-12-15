@@ -113,8 +113,12 @@ checked every day with `tests/werkzeuge/probebetrieb.py`. What happened so far:
 - **Gaps are reported, not hidden.** After waking from sleep, especially with a login, Endpoint Security drops
   events (up to about 145,000 at once). These gaps appear in the logs; the daily check matches them with wake times
   from `pmset -g log`.
-- **Load.** The busiest 10 minutes so far had about 1.3 million events (a morning with an Office update); the
-  daemon kept up without a gap, with at most 53 events queued and about 31 MB of memory.
+- **Load.** The busiest 10 minutes so far had about 2.3 million events (the night of a macOS update, 15 December);
+  the daemon kept up without a gap, with at most 327 events queued and about 34 MB of memory.
+- **First macOS update.** On 15 December the Mac updated itself overnight from macOS 27.2.1 to 27.3. KIAudit
+  logged the restart as a 7-minute interruption and started again on its own. The function test after the update
+  (see [Install](#install)) was green: a file created by Claude was still attributed to
+  `claude-desktop`, and the hash chain was intact.
 - **External reviews.** Besides Claude, which wrote most of the code, ChatGPT, Mistral, Gemini, DeepSeek and
   Google Antigravity reviewed or tested it; their findings are in [docs/review-2026-12.md](docs/review-2026-12.md).
 

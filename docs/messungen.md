@@ -231,6 +231,18 @@ lines were missed. Since then only «Wake», «DarkWake» and «FullWake» count
 (decision 14 December). The hourly «Kennzahlen» line in the system log holds one 10-minute sample per hour; `kicheck`
 now reads the maxima from the raw log, where a value is written every 10 minutes.
 
+First macOS update in the trial run (15 December, 2c-20): the Mac installed macOS 27.3 (build 26C62, from 27.2.1)
+overnight. Before the restart, the system log showed notices of «Starker Anstieg» (sharp rise) for `create`,
+`close`, `unlink`, `truncate` and `link` (about 2.3 million events in 10 minutes, `link` 33,282 instead of about 10)
+without an agent; the daemon kept up without a gap (queue at most 327, 34 MB). The restart appears as «Daemon beendet
+SIGTERM» at 02:01 and «Überwachung unterbrochen: 7 Min. nicht aktiv» at 02:09. The function test from the README
+was green: daemon, eslogger and notification service running, `/usr/bin/python3` still 3.9.6, SDK path updated to
+27.3, a file created through Claude's shell logged as `claude-desktop | Shell | angelegt` (created), the test command
+in the terminal log, the hash chain intact with `zustand.json`, and no «kennt diese Ereignisse nicht» (does not know
+these events). So the eslogger fields KIAudit relies on did not change in 27.3. Also seen that day: Claude Desktop
+starts `claude --rc-folder-check` about every 10 minutes, which accounts for most «Agent gestartet» lines of
+`claude-code`.
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:
