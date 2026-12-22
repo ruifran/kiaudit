@@ -1,6 +1,6 @@
 # Architecture
 
-Status: version 2c-16. Short summary in the [README](../README.md).
+Status: version 2c-20. Short summary in the [README](../README.md).
 
 Code, comments and log output are in German. German terms that appear in logs or in `agenten.conf` are quoted
 verbatim, with a translation in parentheses where it helps. The log levels are `INFO`, `HINWEIS` (notice) and

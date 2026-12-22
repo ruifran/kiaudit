@@ -243,6 +243,30 @@ these events). So the eslogger fields KIAudit relies on did not change in 27.3. 
 starts `claude --rc-folder-check` about every 10 minutes, which accounts for most «Agent gestartet» lines of
 `claude-code`.
 
+First working days with Claude Code (16 and 17 December, 2c-20): about 200 WARNUNGEN per day, most of them «heikler
+Pfad» (sensitive path) for Claude Code's own files under `~/.claude/` (`projects/`, `sessions/`, `session-env/`,
+`backups/`, `cache/`, `telemetry/`). Decision 16 December: they stay, unlike Antigravity's folder. The mass change and
+mass deletion warnings (20 and 42) were almost all in Claude Code's scratch folder `/private/tmp/claude-501/`.
+`claude_desktop_config.json` is written more often on such days (30 and 45 times, up to 24 HINWEIS lines).
+
+Two groups of gaps in these days were not within 2 minutes of a wake:
+
+| When | Gaps | Events missing | Cause |
+|---|---|---|---|
+| 16 December 21:34 | 46 | 10,666 | burst by Claude Code in the same minute (8,160 `close`, 631 `exec`, mostly `python3.12` and `cat`); the Mac was awake |
+| 17 December 07:44 | 33 | 12,350 | 3¼ minutes after a wake (07:40:48), during an update of the Gemini app and a wave of `close` events (461,000 in 10 minutes) |
+
+The daemon's queue stayed small on both days (at most 266 and 195 blocks), so Endpoint Security dropped the events
+before they reached the daemon. `eslogger` has no option for buffer size or filtering, so this cannot be fixed in the
+code; the gaps are reported correctly.
+
+Check on 22 December (17 December 21:31 to 22 December 15:46): hash chain intact, no gaps from 19 to 22 December. The
+13 gaps on 18 December (8,146 events) all came right after a wake. The queue reached its limit of 2,000 blocks on
+18 December 00:01 and 20 December 00:07, and stood at 446 and 397 shortly after midnight on the 21st and 22nd. Nothing
+was lost through this: the counter of missing events rose by exactly the 8,146 events of the 13 gaps. Likely cause
+(not measured): the first entry of a new day compresses the raw file from two days before in the main loop, on top of
+the backlog after sleep.
+
 ## Test data
 
 `tests/aufnahmen/*.jsonl.gz` were created from the three original recordings with `tests/werkzeuge/reduzieren.py`:

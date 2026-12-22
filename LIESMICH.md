@@ -21,7 +21,7 @@ die Standardbibliothek von Python 3.9 aus macOS und baut nie eine Netzwerkverbin
 
 KIAudit läuft seit dem 9. Dezember 2026 auf dem Mac des Autors (macOS 27, ein Admin-Konto und ein zweites
 Testkonto), mit Claude Desktop, Claude Code, der Gemini-App mit Google Antigravity und Ollama. Die Protokolle werden
-täglich mit `tests/werkzeuge/probebetrieb.py` geprüft. Bisher:
+alle paar Tage mit `tests/werkzeuge/probebetrieb.py` geprüft (in der ersten Woche fast täglich). Stand 22. Dezember:
 
 - **Ein neuer Agent wurde ohne neues Profil erkannt.** Als Google Antigravity KIAudit auf dem Mac prüfte, ordnete
   KIAudit seinen Helfer (`agy` in der Gemini-App) vom ersten Ereignis an dem Profil der Gemini-App zu. Seine eigenen
@@ -33,10 +33,16 @@ täglich mit `tests/werkzeuge/probebetrieb.py` geprüft. Bisher:
   Schreibvorgang von `claude_desktop_config.json` gab zwei HINWEISE. Jeder Fall wurde innert eines Tages behoben,
   mit einem Testfall, der gegen die Vorversion fehlschlägt (2c-17 bis 2c-20, siehe [CHANGELOG.md](CHANGELOG.md)).
 - **Lücken werden gemeldet, nicht versteckt.** Nach dem Aufwachen, besonders mit Anmeldung, verwirft Endpoint
-  Security Ereignisse (bis etwa 145 000 auf einmal). Diese Lücken stehen im Protokoll; die tägliche Prüfung gleicht
-  sie mit den Aufwachzeiten aus `pmset -g log` ab.
-- **Last.** Die stärksten 10 Minuten bisher brachten etwa 2,3 Millionen Ereignisse (die Nacht eines macOS-Updates,
-  15. Dezember); der Daemon hielt ohne Lücke Schritt, mit höchstens 327 wartenden Ereignissen und etwa 34 MB Speicher.
+  Security Ereignisse (bis etwa 145 000 auf einmal). Diese Lücken stehen im Protokoll; die Prüfung gleicht
+  sie mit den Aufwachzeiten aus `pmset -g log` ab. Eine Reihe von Lücken kam ohne Aufwachen: Am 16. Dezember gingen
+  bei einer Spitze von Dateiereignissen und Programmstarts durch Claude Code rund 10 700 Ereignisse verloren, obwohl
+  der Daemon selbst Schritt hielt.
+- **Arbeit mit Claude Code gibt viele Warnungen.** Am ersten vollen Arbeitstag mit Claude Code (16. Dezember) kamen
+  rund 200 Warnungen, meist zu seinen eigenen Dateien unter `~/.claude/` (Sitzungen, Verlauf, Caches). Sie bleiben
+  bewusst eingeschaltet.
+- **Last.** Die stärksten 10 Minuten bisher brachten etwa 2,3 Millionen Ereignisse. In der Nacht des macOS-Updates
+  (15. Dezember) verarbeitete der Daemon das ohne Lücke, mit etwa 34 MB Speicher. Kurz nach Mitternacht am 18. und
+  20. Dezember war die Warteschlange für kurze Zeit voll (2000 Blöcke); dadurch gingen keine Ereignisse verloren.
 - **Erstes macOS-Update.** Am 15. Dezember aktualisierte sich der Mac in der Nacht von macOS 27.2.1 auf 27.3.
   KIAudit protokollierte den Neustart als Unterbruch von 7 Minuten und startete von selbst wieder. Der Funktionstest
   nach dem Update (siehe [Installation](#installation)) war grün: Eine von Claude angelegte
@@ -221,8 +227,9 @@ Im Einzelnen:
   «Benutzer». Gemessen im Dezember 2026: kein Feld zeigt auf den Aufrufer ([docs/messungen.md](docs/messungen.md)).
 - Jeder Prozess mit Benutzerrechten kann die Protokolle lesen (Gruppe admin) und den zsh-Hook fälschen. Das kann
   den Abgleich der getippten Befehle verfälschen, nicht die Programmstarts aus Endpoint Security.
-- Bei hoher Last kann die Auswertung in Python nicht nachkommen; Endpoint Security verwirft dann Ereignisse. Lücken
-  werden gemeldet, nicht verhindert. Dafür schreibt KIAudit alle 10 Minuten Kennzahlen.
+- Bei hoher Last kann die Auswertung in Python nicht nachkommen; Endpoint Security verwirft dann Ereignisse. Kurze
+  Spitzen (Aufwachen, ein Agent startet Hunderte Programme) können auch dann Lücken geben, wenn die Auswertung
+  nachkommt. Lücken werden gemeldet, nicht verhindert. Dafür schreibt KIAudit alle 10 Minuten Kennzahlen.
 - Die Auswertung läuft als root mit Festplattenvollzugriff; eine Trennung der Rechte gibt es noch nicht.
 - Die Hash-Kette zeigt Änderungen, verhindert sie aber nicht: Wer root hat, kann sie neu berechnen. Der Schutz
   beruht darauf, dass Agenten kein root haben.

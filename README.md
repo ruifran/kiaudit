@@ -98,8 +98,9 @@ The mass deletion line names the threshold (50), not the number of files.
 ## Trial run so far
 
 KIAudit has run on the author's Mac (macOS 27, one admin account plus a second test account) since 9 December
-2026 (installed that day), with Claude Desktop, Claude Code, the Gemini app with Google Antigravity, and Ollama installed. The logs are
-checked every day with `tests/werkzeuge/probebetrieb.py`. What happened so far:
+2026 (installed that day), with Claude Desktop, Claude Code, the Gemini app with Google Antigravity, and Ollama
+installed. The logs are checked every few days with `tests/werkzeuge/probebetrieb.py` (almost daily in the first
+week). As of 22 December:
 
 - **A new agent was recognised without a new profile.** When Google Antigravity ran on the Mac to review KIAudit,
   its helper (`agy` inside the Gemini app) was attributed to the Gemini app's profile from the first event. Its own
@@ -111,10 +112,15 @@ checked every day with `tests/werkzeuge/probebetrieb.py`. What happened so far:
   notices. Each was fixed within a day, with a test case that fails against the previous version
   (2c-17 to 2c-20, see [CHANGELOG.md](CHANGELOG.md)).
 - **Gaps are reported, not hidden.** After waking from sleep, especially with a login, Endpoint Security drops
-  events (up to about 145,000 at once). These gaps appear in the logs; the daily check matches them with wake times
-  from `pmset -g log`.
-- **Load.** The busiest 10 minutes so far had about 2.3 million events (the night of a macOS update, 15 December);
-  the daemon kept up without a gap, with at most 327 events queued and about 34 MB of memory.
+  events (up to about 145,000 at once). These gaps appear in the logs; the check matches them with wake times
+  from `pmset -g log`. One series of gaps came without a wake: on 16 December a burst of file events and program
+  starts by Claude Code cost about 10,700 events, although the daemon itself kept up.
+- **Working with Claude Code produces many warnings.** On the first full working day with Claude Code
+  (16 December) about 200 warnings came up, mostly its own files below `~/.claude/` (sessions, history, caches). They
+  are deliberately not silenced.
+- **Load.** The busiest 10 minutes so far had about 2.3 million events. In the night of the macOS update
+  (15 December) the daemon handled that without a gap, with about 34 MB of memory. Shortly after midnight on
+  18 and 20 December the queue was briefly full (2,000 blocks); no events were lost through this.
 - **First macOS update.** On 15 December the Mac updated itself overnight from macOS 27.2.1 to 27.3. KIAudit
   logged the restart as a 7-minute interruption and started again on its own. The function test after the update
   (see [Install](#install)) was green: a file created by Claude was still attributed to
@@ -269,8 +275,9 @@ In detail:
   "user". Measured in December 2026: no field points to the caller ([docs/messungen.md](docs/messungen.md)).
 - Any process running as the user can read the logs (admin group) and tamper with the zsh hook. That can distort
   the matching of typed commands, not the program starts recorded by Endpoint Security.
-- Under heavy load the Python analysis may fall behind; Endpoint Security then drops events. Gaps are reported,
-  not prevented. KIAudit writes metrics every 10 minutes to measure this.
+- Under heavy load the Python analysis may fall behind; Endpoint Security then drops events. Short bursts (waking
+  from sleep, an agent starting hundreds of programs) can cause drops even when the analysis keeps up. Gaps are
+  reported, not prevented. KIAudit writes metrics every 10 minutes to measure this.
 - The analysis runs as root with Full Disk Access; there is no privilege separation yet.
 - The hash chain detects changes but does not prevent them: whoever has root can recompute it. Protection relies on
   agents not having root.
