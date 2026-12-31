@@ -1684,6 +1684,91 @@ FAELLE += [("R29 Mitternacht", fall_r29_mitternacht), ("R30 Umlaute NFD", fall_r
            ("R51 Gemini-Caches", fall_r51_gemini_caches)]
 
 
+def fall_r52_hermes(code):
+    """R52 (2c-21): Hermes Agent. Der Gateway läuft über launchd -> osascript -> mitgeliefertes python3, nicht unter
+    der App. Ein Kindprozess schreibt eine Datei, auch nachdem er sich abgelöst hat -> Agent hermes. Laufender
+    Zustand unter ~/.hermes/ ist still, eigene config.yaml und hooks/ geben eine WARNUNG, die eigene Anmeldung
+    (auth.json) nicht, claude-desktop auf auth.json schon. Fremdes osascript und python3 bleiben ohne Label."""
+    u = Umgebung(code, "r52")
+    u.daemon()
+    app = "/Applications/Hermes Agent.app/Contents/"
+    py = app + "Resources/agent-payload/tools/python-3.14.9+20261021-darwin-arm64/bin/python3.14"
+    team = "763K57MW7Z"
+    hb = u.home + "/.hermes/"
+
+    def schreiben(proc, ziel, tmp=None):
+        q = tmp or ziel
+        u.ev(proc, "create", {"destination_type": 0, "destination": {"existing_file": datei(q)}})
+        u.ev(proc, "close", {"modified": True, "target": datei(q)})
+        if tmp:
+            u.ev(proc, "rename", {"source": datei(tmp), "destination_type": 0,
+                                  "destination": {"existing_file": datei(ziel)}})
+
+    # Gateway: launchd -> osascript -> sh -> python3
+    osa = P(7000, 1, "/usr/bin/osascript", "com.apple.osascript")
+    u.ev(osa, "exec", {"target": osa, "args": [
+        "/usr/bin/osascript", "-l", "JavaScript", "-e",
+        "const status=$.system(\"exec '" + app + "Resources/agent-payload/bin/hermes' --run-module "
+        "hermes_cli.stderr_timestamp -- '" + app + "Resources/agent-payload/bin/hermes' gateway run\")"]})
+    sh = P(7001, 7000, "/bin/sh", "com.apple.sh", rp=7000)
+    u.ev(osa, "fork", {"child": P(7001, 7000, "/usr/bin/osascript", "com.apple.osascript", rp=7000)})
+    gw = P(7001, 7000, py, "python3", team, rp=7000)
+    u.ev(sh, "exec", {"target": gw, "args": ["python3", "-P", "-c", "from hermes_cli.main import main", "gateway"]})
+    # Werkzeug des Gateways: zsh schreibt, danach abgelöst (ppid 1)
+    zsh = P(7002, 7001, "/bin/zsh", "com.apple.zsh", rp=7000)
+    u.ev(gw, "fork", {"child": P(7002, 7001, py, "python3", team, rp=7000)})
+    u.ev(zsh, "exec", {"target": zsh, "args": ["/bin/zsh", "-c", "echo x > notiz.md"]})
+    schreiben(zsh, u.home + "/proj/notiz.md")
+    schreiben(P(7002, 1, "/bin/zsh", "com.apple.zsh", rp=7002), u.home + "/proj/abgeloest.md")
+    # Eigenbetrieb und sichtbare, aber unkritische Dateien
+    schreiben(gw, hb + "state.db-wal")
+    schreiben(gw, hb + "gateway_state.json", hb + ".gateway_state_ab12cd34.tmp")
+    schreiben(gw, hb + "cron/ticker_heartbeat", hb + "cron/.hb_ab12cd34.tmp")
+    schreiben(gw, hb + "skills/neu/SKILL.md")
+    schreiben(gw, hb + "auth.json", hb + ".auth_ab12cd34.tmp")
+    still = u.lesen("WARNUNGEN.log")
+    # Einstellungen
+    schreiben(gw, hb + "config.yaml", hb + ".config_ab12cd34.tmp")
+    schreiben(gw, hb + "hooks/start.py")
+    # App
+    ha = P(7100, 1, app + "MacOS/Hermes Agent", "com.nousresearch.hermes-bundled", team)
+    schreiben(ha, u.home + "/Downloads/bild.png")
+    schreiben(ha, u.home + "/Library/Application Support/Hermes/window-state.json")
+    # cua-driver: über /usr/bin/open gestartet, kein Kind von Hermes
+    cua = P(7101, 1, app + "Resources/agent-payload/tools/cua-driver-0.82.1-darwin-arm64/CuaDriver.app/Contents/MacOS/"
+            "cua-driver", "com.trycua.driver", team)
+    u.ev(cua, "exec", {"target": cua, "args": ["cua-driver", "serve"]})
+    schreiben(cua, u.home + "/proj/cua.txt")
+    # Fremde Prozesse
+    vm = VM(7200)
+    u.exe[7200] = VM_EXE
+    schreiben(vm, hb + "auth.json")
+    for pid, exe, arg in ((7300, "/usr/bin/osascript", "display dialog 1"), (7301, "/usr/bin/python3", "x.py")):
+        f = P(pid, 1, exe)
+        u.ev(f, "exec", {"target": f, "args": [exe, arg]})
+        schreiben(f, u.home + "/proj/fremd%d.txt" % pid)
+    u.ende()
+    a = u.lesen("agenten/hermes/2026-11-16.log")
+    w = u.lesen("WARNUNGEN.log").splitlines()
+    pruef = {
+        "Dateien": all(x in a for x in ("notiz.md", "abgeloest.md", "bild.png", "cua.txt", "skills/neu/SKILL.md")),
+        "Eigenbetrieb": not any(x in a for x in ("state.db", "gateway_state", "ticker_", "window-state")),
+        "still": still == "",
+        "config": sum(" | hermes | " in x and "config.yaml" in x for x in w) == 1,
+        "hooks": any(" | hermes | " in x and "hooks/" in x for x in w),
+        "auth": [x.split(" | ")[2] for x in w if "auth.json" in x] == ["claude-desktop"],
+        "fremd": "fremd7" not in u.alle(),
+        "neuer Agent": "möglicher neuer Agent" not in u.alle(),
+    }
+    u.weg()
+    schlecht = [k for k, v in pruef.items() if not v]
+    return not schlecht, "Gateway, App und Kindprozesse als hermes erkannt" if not schlecht else \
+        "falsch: " + ", ".join(schlecht)
+
+
+FAELLE += [("R52 Hermes", fall_r52_hermes)]
+
+
 def main():
     global M, Z, PR, MI
     ap = argparse.ArgumentParser()

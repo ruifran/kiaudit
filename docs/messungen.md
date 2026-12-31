@@ -255,3 +255,29 @@ starts `claude --rc-folder-check` about every 10 minutes, which accounts for mos
 
 When replayed, the reduced recordings produce the same readable logs as the originals. The original recordings
 contain file and program names of the whole machine and are not published.
+
+## 9. Hermes Agent: signature, processes and data folder (December 2026)
+
+Hermes Agent by Nous Research came to the Mac on 23 December 2026 and was logged as «Benutzer» (user) until 2c-20.
+Measured on 31 December with `codesign`, `ps`, `lsof`, `launchctl print` and by listing names and times under
+`~/.hermes/` (no contents), app version 1.1.1:
+
+| Item | Value |
+|---|---|
+| App | `com.nousresearch.hermes-bundled`, helpers `….helper`, `.GPU`, `.Plugin`, `.Renderer`, team `763K57MW7Z` |
+| Command `hermes` | `~/.local/bin/hermes` → unsigned bash script in `Contents/Resources/agent-payload/bin/`, which runs the bundled Python |
+| Bundled Python | `agent-payload/tools/python-3.14.9+…/bin/python3.14`, signing ID only `python3`, same team |
+| Gateway service | LaunchAgent `ai.hermes.gateway`: launchd → `/usr/bin/osascript` → `python3` → `python3`; not a child of the app |
+| Computer use | bundled `cua-driver` (`com.trycua.driver`), started through `/usr/bin/open`; not running at the time |
+
+So neither the responsible process nor the parent of the gateway is the app. The bundled Python lies inside the app
+bundle and matches the path, but a tool it starts would lose the link once it detaches. Hence the `exec_muster` in the
+desktop profile (2c-21).
+
+In 3 minutes the idle gateway rewrote `state/gateway.heartbeat` (6 times), `cron/ticker_heartbeat` and
+`cron/ticker_last_success` (4 each), `gateway_state.json` (3), `logs/agent.log` and `state.db-wal`. These are
+housekeeping. According to the source, temporary files are called `.<name>_<random>.tmp` or `.hb_<random>.tmp`.
+
+Not yet measured with eslogger: Hermes at work (files, tools, computer use), and whether `cua-driver` keeps running
+after a session (its signal for a computer-use window is off until then). KIAudit sees only the Mac: what a Hermes on
+another machine does, for example on a NAS, is not logged.

@@ -48,7 +48,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiaudit_zusatz as Z  # noqa: E402
 
-VERSION = "2c-20"
+VERSION = "2c-21"
 ZSH_PROGRAMME = ("/bin/zsh",)  # 2c-17: Programme, deren Schreiben in befehle.tsv als Hook gilt
 UHR_ZURUECK = 120  # 2c-16: so viele Sekunden rückwärts gelten als Zurückstellen der Uhr
 
@@ -315,7 +315,8 @@ class Konfig(object):
             self.profil[p["name"]] = p
 
         self.desktop = [p for p in self.agenten if p["klasse"] == "desktop"]
-        self.cli = [p for p in self.agenten if p["klasse"] == "cli"]
+        # 2c-21: auch eine Desktop-App kann exec_muster haben (Hermes: Dienst über launchd, nicht unter der App)
+        self.cli = [p for p in self.agenten if p["klasse"] == "cli" or (p["klasse"] == "desktop" and p["_exec"])]
         self.server = [p for p in self.agenten if p["klasse"] == "modellserver"]
 
         ki = roh.get("ki_erkennung", {})

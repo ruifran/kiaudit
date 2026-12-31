@@ -3,6 +3,22 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-21 (Dezember 2026)
+
+Neues Profil `hermes` für Hermes Agent von Nous Research (Mac-App 1.1.1), gemessen am 31.12.2026.
+
+### Neu
+- Profil `hermes`: App, Gateway-Dienst (LaunchAgent `ai.hermes.gateway`), Befehl `hermes`, mitgelieferte Werkzeuge
+  und alle ihre Kindprozesse. Bisher erschienen sie als «Benutzer» oder gar nicht. Ein Hermes auf einem anderen Gerät
+  (z.B. NAS) sieht KIAudit nicht.
+- Heikle Pfade: Einstellungen, Zugangsdaten, `hooks/` und `plugins/` unter `~/.hermes/`. Der laufende Zustand
+  (`state/`, `logs/`, `gateway_state.json`, Zeitgeber unter `cron/`) zählt als Eigenbetrieb.
+
+### Geändert
+- Auch ein Desktop-Profil kann jetzt `exec_muster` haben. Nötig, weil launchd den Gateway über `osascript` startet:
+  weder «responsible process» noch Elternprozess ist die App, und Kindprozesse lösen sich ab.
+- Test R52.
+
 ## 2c-20 (Dezember 2026)
 
 Befund aus dem Probebetrieb mit 2c-19 (Tagesbericht 12.12., `kicheck` 13.12.). Nur Verbesserung einer bestehenden
