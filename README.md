@@ -4,7 +4,7 @@
 
 [Deutsch: LIESMICH.md](LIESMICH.md)
 
-KIAudit records what AI agents such as Claude Desktop, Claude Code, Gemini CLI or Codex do on macOS: which files
+KIAudit records what AI agents such as Claude Desktop, Claude Code, the Gemini app or Codex do on macOS: which files
 they create, change or delete, which programs they start, which background items they register, and when their own
 configuration changes (for example a new MCP server). It also keeps an inventory of background processes and
 listening ports, and logs every command typed in the terminal. Warnings appear as macOS notifications, and a daily
@@ -14,9 +14,8 @@ It is built on Apple's Endpoint Security framework via `/usr/bin/eslogger`, runs
 only the Python 3.9 standard library that ships with macOS, and never opens a network connection.
 
 > **Status: experimental.** KIAudit has been tested by replaying real `eslogger` recordings and synthetic events
-> (see [Tests](#tests)). Version 2c-21 runs on one real Mac; the trial run started on 9 December 2026 (see
-> [Trial run so far](#trial-run-so-far)). Expect rough edges. Read the code before you install anything that runs
-> as root.
+> (see [Tests](#tests)). Version 2c-22 runs on one real Mac, where it passed a trial run from 9 to 31 December 2026
+> (see [Trial run](#trial-run)). Expect rough edges. Read the code before you install anything that runs as root.
 
 Code, comments and log output are in German. The documentation in `docs/` is in English; a German overview is in
 [LIESMICH.md](LIESMICH.md).
@@ -95,26 +94,38 @@ Kurz: claude-code: 1 Datei, 0 Programme; claude-desktop: 1846 Dateien, 3 Program
 `launchd-Datei neu` = new launchd file (`unbekannt`: the inventory does not know who added it).
 The mass deletion line names the threshold (50), not the number of files.
 
-## Trial run so far
+## Trial run
 
 KIAudit has run on the author's Mac (macOS 27, one admin account plus a second test account) since 9 December
-2026 (installed that day), with Claude Desktop, Claude Code, the Gemini app with Google Antigravity, and Ollama installed. The logs are
-checked every day with `tests/werkzeuge/probebetrieb.py`. What happened so far:
+2026 (installed that day), with Claude Desktop, Claude Code, the Gemini app with Google Antigravity and Ollama
+installed, and Hermes Agent since 23 December. The logs were checked every few days with
+`tests/werkzeuge/probebetrieb.py` (almost daily in the first week). The trial run passed on 31 December, after seven
+days in a row without an unexplained warning, with gaps only right after waking from sleep and an intact hash chain.
+The check now runs once a week. What happened:
 
 - **A new agent was recognised without a new profile.** When Google Antigravity ran on the Mac to review KIAudit,
   its helper (`agy` inside the Gemini app) was attributed to the Gemini app's profile from the first event. Its own
   working files below `~/.gemini/antigravity/` first raised warnings; since 2c-16 they count as its own operation,
   while writes to its settings (`~/.gemini/config/`, sandbox profiles) still raise a warning.
+- **An agent without a profile counts as the user.** Hermes Agent runs its gateway as a background service through
+  launchd, not under its app, and was logged as "user" for its first week. Since 2c-21 it has its own profile.
 - **False alarms showed up quickly and were fixed.** A shell started by Claude Desktop touched KIAudit's own
   terminal log and raised a warning; closing a terminal window raised a notice about the zsh hook; the Gemini app
   clearing its Google caches looked like a mass deletion; each write of `claude_desktop_config.json` produced two
   notices. Each was fixed within a day, with a test case that fails against the previous version
   (2c-17 to 2c-20, see [CHANGELOG.md](CHANGELOG.md)).
 - **Gaps are reported, not hidden.** After waking from sleep, especially with a login, Endpoint Security drops
-  events (up to about 145,000 at once). These gaps appear in the logs; the daily check matches them with wake times
-  from `pmset -g log`.
-- **Load.** The busiest 10 minutes so far had about 2.3 million events (the night of a macOS update, 15 December);
-  the daemon kept up without a gap, with at most 327 events queued and about 34 MB of memory.
+  events (up to about 145,000 at once). These gaps appear in the logs; the check matches them with wake times
+  from `pmset -g log`. A few series of gaps came without a wake, for example on 16 December: a burst of file events
+  and program starts by Claude Code cost about 10,700 events, although the daemon itself kept up.
+- **Updating KIAudit pauses the log.** The installer stops the daemon and then waits for Enter at each step. During
+  the update to 2c-22 it was left waiting, and 36 minutes were not logged (see [Update](#update)).
+- **Working with Claude Code produces many warnings.** On the first full working day with Claude Code
+  (16 December) about 200 warnings came up, mostly its own files below `~/.claude/` (sessions, history, caches). They
+  are deliberately not silenced.
+- **Load.** The busiest 10 minutes had about 3.1 million events (25 December); the daemon handled that without a gap,
+  with about 35 MB of memory. Shortly after midnight on 18 and 20 December the queue was briefly full (2,000 blocks);
+  no events were lost through this.
 - **First macOS update.** On 15 December the Mac updated itself overnight from macOS 27.2.1 to 27.3. KIAudit
   logged the restart as a 7-minute interruption and started again on its own. The function test after the update
   (see [Install](#install)) was green: a file created by Claude was still attributed to
@@ -162,7 +173,10 @@ zsh hook (root-owned file, sourced from ~/.zshrc) ─▶ ~/Library/Logs/KIAudit-
 
 Each event is attributed in this order: the process itself matches an agent profile, its *responsible process*
 matches (this is how writes from Claude's Linux VM are recognised), an ancestor in the process tree is an agent,
-otherwise "user". Agent profiles live in `kiaudit/agenten.conf`; adding an agent means adding a JSON entry.
+otherwise "user". Agent profiles live in `kiaudit/agenten.conf`; adding an agent means adding a JSON entry. Shipped
+profiles: Claude Desktop, Claude Code, Gemini app (with Antigravity), Gemini CLI, Codex, GitHub Copilot (app and CLI),
+Hermes Agent, aider and Ollama (inventory only). Only some of them have been measured on a real Mac, see
+[docs/messungen.md](docs/messungen.md).
 
 Details: [docs/architektur.md](docs/architektur.md) (architecture), [docs/messungen.md](docs/messungen.md)
 (measurements that the design is based on), [docs/audit.md](docs/audit.md) (pre-installation audit and fixes).
@@ -214,6 +228,12 @@ silently (only a missing `global_seq_num` is detected).
 
 Uninstall with `sudo bash deinstallieren.sh`. It asks whether to keep the logs.
 
+### Update
+
+Run `git pull`, then steps 2 to 4 again with the new checksum. The installer stops the running daemon and starts the
+new version at the end; nothing is logged in between. Go through the steps without a break and check that the script
+reaches the end.
+
 ## Tests
 
 All tests run without root on macOS or Linux with Python 3.7 or later:
@@ -225,18 +245,19 @@ bash tests/alle_tests.sh
 - Three real `eslogger` recordings, reduced and anonymised (`tests/aufnahmen/`), are replayed and compared with
   reference output (`tests/erwartet/`). The reduced recordings produce exactly the same logs as the originals.
 - Synthetic core cases, the 2b features (zsh matching, inventory, daily report, retention), and one case per audit
-  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus 58 cases from
-  the external reviews and operation in versions 2c-2 to 2c-20 ([docs/review-2026-12.md](docs/review-2026-12.md)).
+  fix (`tests/test_2c.py`, 14 cases; all of them fail against the previous version 2b-1), plus 59 cases from
+  the external reviews and operation in versions 2c-2 to 2c-22 ([docs/review-2026-12.md](docs/review-2026-12.md)).
   Each case fails against the version before its fix.
 - A synthetic load test (`tests/lasttest.py`) checks throughput and that the process tree stays bounded. It does
   not replace a trial run on a real Mac.
 
 The installer and the starter binary can only be tested on a real Mac.
 
-For the trial run, `tests/werkzeuge/probebetrieb.py` summarises the logs since its last run: daemon and eslogger
-health, hash chain, warnings marked «NEU» (new: not seen in the 7 days before), gaps compared with wake times from
-`pmset -g log`, notices, terminal, busiest folders and a per-day trend. It only reads, needs no sudo (admin account)
-and writes the summary to `~/Projekte/KIAudit-Archiv/probebetrieb/` (`--ausgabe`). It is not part of the installation.
+For regular checks, `tests/werkzeuge/probebetrieb.py` summarises the logs since its last run (at most 7 days; use
+`--tage` for a longer period): daemon and eslogger health, hash chain, warnings marked «NEU» (new: not seen in the
+7 days before), gaps compared with wake times from `pmset -g log`, notices, terminal, busiest folders and a per-day
+trend. It only reads, needs no sudo (admin account) and writes the summary to
+`~/Projekte/KIAudit-Archiv/probebetrieb/` (`--ausgabe`). It is not part of the installation.
 Everything that needs a look is listed at the top under «Zu prüfen» (to check). Because agents may be able to write to
 that folder, the script never follows a symlink there and flags a marker (`letzter-lauf.txt`) that does not match the
 last saved summary.
@@ -269,8 +290,9 @@ In detail:
   "user". Measured in December 2026: no field points to the caller ([docs/messungen.md](docs/messungen.md)).
 - Any process running as the user can read the logs (admin group) and tamper with the zsh hook. That can distort
   the matching of typed commands, not the program starts recorded by Endpoint Security.
-- Under heavy load the Python analysis may fall behind; Endpoint Security then drops events. Gaps are reported,
-  not prevented. KIAudit writes metrics every 10 minutes to measure this.
+- Under heavy load the Python analysis may fall behind; Endpoint Security then drops events. Short bursts (waking
+  from sleep, an agent starting hundreds of programs) can cause drops even when the analysis keeps up. Gaps are
+  reported, not prevented. KIAudit writes metrics every 10 minutes to measure this.
 - The analysis runs as root with Full Disk Access; there is no privilege separation yet.
 - The hash chain detects changes but does not prevent them: whoever has root can recompute it. Protection relies on
   agents not having root.

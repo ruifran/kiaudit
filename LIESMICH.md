@@ -4,7 +4,7 @@
 
 [English: README.md](README.md)
 
-KIAudit hält fest, was KI-Agenten wie Claude Desktop, Claude Code, Gemini CLI oder Codex unter macOS tun: welche
+KIAudit hält fest, was KI-Agenten wie Claude Desktop, Claude Code, die Gemini-App oder Codex unter macOS tun: welche
 Dateien sie anlegen, ändern oder löschen, welche Programme sie starten, welche Hintergrundobjekte sie registrieren
 und wann sich ihre eigene Konfiguration ändert (zum Beispiel ein neuer MCP-Server). Dazu kommen ein Inventar der
 Hintergrundprozesse und lauschenden Ports sowie alle im Terminal eingegebenen Befehle. Warnungen erscheinen als
@@ -14,39 +14,9 @@ Grundlage ist Apples Endpoint Security über `/usr/bin/eslogger`. KIAudit läuft
 die Standardbibliothek von Python 3.9 aus macOS und baut nie eine Netzwerkverbindung auf.
 
 > **Stand: experimentell.** KIAudit ist mit echten `eslogger`-Aufnahmen und künstlichen Ereignissen getestet
-> (siehe [Tests](#tests)). Version 2c-21 läuft auf einem echten Mac, der Probebetrieb begann am 9. Dezember 2026
-> (siehe [Probebetrieb bisher](#probebetrieb-bisher)). Lies den Code, bevor du etwas installierst, das als root läuft.
-
-## Probebetrieb bisher
-
-KIAudit läuft seit dem 9. Dezember 2026 auf dem Mac des Autors (macOS 27, ein Admin-Konto und ein zweites
-Testkonto), mit Claude Desktop, Claude Code, der Gemini-App mit Google Antigravity und Ollama. Die Protokolle werden
-täglich mit `tests/werkzeuge/probebetrieb.py` geprüft. Bisher:
-
-- **Ein neuer Agent wurde ohne neues Profil erkannt.** Als Google Antigravity KIAudit auf dem Mac prüfte, ordnete
-  KIAudit seinen Helfer (`agy` in der Gemini-App) vom ersten Ereignis an dem Profil der Gemini-App zu. Seine eigenen
-  Arbeitsdateien unter `~/.gemini/antigravity/` lösten zuerst Warnungen aus; seit 2c-16 gelten sie als Eigenbetrieb,
-  Schreibzugriffe auf seine Einstellungen (`~/.gemini/config/`, Sandbox-Profile) bleiben eine WARNUNG.
-- **Fehlalarme zeigten sich schnell und wurden behoben.** Eine von Claude Desktop gestartete Shell legte KIAudits
-  eigene Terminal-Datei an und löste eine Warnung aus; das Schliessen eines Terminalfensters gab einen HINWEIS zum
-  zsh-Hook; das Aufräumen der Google-Caches durch die Gemini-App sah wie eine Massenlöschung aus; jeder
-  Schreibvorgang von `claude_desktop_config.json` gab zwei HINWEISE. Jeder Fall wurde innert eines Tages behoben,
-  mit einem Testfall, der gegen die Vorversion fehlschlägt (2c-17 bis 2c-20, siehe [CHANGELOG.md](CHANGELOG.md)).
-- **Lücken werden gemeldet, nicht versteckt.** Nach dem Aufwachen, besonders mit Anmeldung, verwirft Endpoint
-  Security Ereignisse (bis etwa 145 000 auf einmal). Diese Lücken stehen im Protokoll; die tägliche Prüfung gleicht
-  sie mit den Aufwachzeiten aus `pmset -g log` ab.
-- **Last.** Die stärksten 10 Minuten bisher brachten etwa 2,3 Millionen Ereignisse (die Nacht eines macOS-Updates,
-  15. Dezember); der Daemon hielt ohne Lücke Schritt, mit höchstens 327 wartenden Ereignissen und etwa 34 MB Speicher.
-- **Erstes macOS-Update.** Am 15. Dezember aktualisierte sich der Mac in der Nacht von macOS 27.2.1 auf 27.3.
-  KIAudit protokollierte den Neustart als Unterbruch von 7 Minuten und startete von selbst wieder. Der Funktionstest
-  nach dem Update (siehe [Installation](#installation)) war grün: Eine von Claude angelegte
-  Datei wurde weiterhin `claude-desktop` zugeordnet, die Hash-Kette war intakt.
-- **Externe Prüfungen.** Neben Claude, das den grössten Teil des Codes schrieb, haben ChatGPT, Mistral, Gemini,
-  DeepSeek und Google Antigravity den Code geprüft oder getestet; die Befunde stehen in
-  [docs/review-2026-12.md](docs/review-2026-12.md).
-
-Ein Agent, der etwas Unerwartetes tat, ist bisher nicht aufgefallen. Dafür ist ein Protokoll da, es heisst aber
-auch, dass die Warnungen bisher vor allem durch Tests geprüft sind, nicht durch echte Vorfälle.
+> (siehe [Tests](#tests)). Version 2c-22 läuft auf einem echten Mac und hat dort den Probebetrieb vom 9. bis
+> 31. Dezember 2026 bestanden (siehe [Probebetrieb](#probebetrieb)). Lies den Code, bevor du etwas installierst, das
+> als root läuft.
 
 ## Warum
 
@@ -69,6 +39,51 @@ macOS-Mitteilung):
 ```
 
 Weitere Beispiele (Agentenprotokoll, Tagesbericht) stehen im [README](README.md#example-output).
+
+## Probebetrieb
+
+KIAudit läuft seit dem 9. Dezember 2026 auf dem Mac des Autors (macOS 27, ein Admin-Konto und ein zweites
+Testkonto), mit Claude Desktop, Claude Code, der Gemini-App mit Google Antigravity und Ollama, seit dem 23. Dezember
+auch mit Hermes Agent. Die Protokolle wurden alle paar Tage mit `tests/werkzeuge/probebetrieb.py` geprüft (in der
+ersten Woche fast täglich). Am 31. Dezember war der Probebetrieb bestanden: sieben Tage am Stück ohne unerklärte
+Warnung, Lücken nur direkt nach dem Aufwachen, Hash-Kette intakt. Die Prüfung läuft jetzt einmal pro Woche. Was
+geschah:
+
+- **Ein neuer Agent wurde ohne neues Profil erkannt.** Als Google Antigravity KIAudit auf dem Mac prüfte, ordnete
+  KIAudit seinen Helfer (`agy` in der Gemini-App) vom ersten Ereignis an dem Profil der Gemini-App zu. Seine eigenen
+  Arbeitsdateien unter `~/.gemini/antigravity/` lösten zuerst Warnungen aus; seit 2c-16 gelten sie als Eigenbetrieb,
+  Schreibzugriffe auf seine Einstellungen (`~/.gemini/config/`, Sandbox-Profile) bleiben eine WARNUNG.
+- **Ein Agent ohne Profil gilt als Benutzer.** Hermes Agent startet seinen Gateway als Hintergrunddienst über launchd,
+  nicht unter der App, und stand in der ersten Woche als «Benutzer» im Protokoll. Seit 2c-21 hat er ein eigenes Profil.
+- **Fehlalarme zeigten sich schnell und wurden behoben.** Eine von Claude Desktop gestartete Shell legte KIAudits
+  eigene Terminal-Datei an und löste eine Warnung aus; das Schliessen eines Terminalfensters gab einen HINWEIS zum
+  zsh-Hook; das Aufräumen der Google-Caches durch die Gemini-App sah wie eine Massenlöschung aus; jeder
+  Schreibvorgang von `claude_desktop_config.json` gab zwei HINWEISE. Jeder Fall wurde innert eines Tages behoben,
+  mit einem Testfall, der gegen die Vorversion fehlschlägt (2c-17 bis 2c-20, siehe [CHANGELOG.md](CHANGELOG.md)).
+- **Lücken werden gemeldet, nicht versteckt.** Nach dem Aufwachen, besonders mit Anmeldung, verwirft Endpoint
+  Security Ereignisse (bis etwa 145 000 auf einmal). Diese Lücken stehen im Protokoll; die Prüfung gleicht
+  sie mit den Aufwachzeiten aus `pmset -g log` ab. Einzelne Lücken kamen ohne Aufwachen, zum Beispiel am 16. Dezember: Da gingen
+  bei einer Spitze von Dateiereignissen und Programmstarts durch Claude Code rund 10 700 Ereignisse verloren, obwohl
+  der Daemon selbst Schritt hielt.
+- **Ein Update von KIAudit unterbricht das Protokoll.** Der Installer hält den Daemon an und wartet danach bei jedem
+  Schritt auf Enter. Beim Update auf 2c-22 blieb er stehen, 36 Minuten wurden nicht protokolliert (siehe
+  [Update](#update)).
+- **Arbeit mit Claude Code gibt viele Warnungen.** Am ersten vollen Arbeitstag mit Claude Code (16. Dezember) kamen
+  rund 200 Warnungen, meist zu seinen eigenen Dateien unter `~/.claude/` (Sitzungen, Verlauf, Caches). Sie bleiben
+  bewusst eingeschaltet.
+- **Last.** Die stärksten 10 Minuten brachten etwa 3,1 Millionen Ereignisse (25. Dezember); der Daemon verarbeitete
+  das ohne Lücke, mit etwa 35 MB Speicher. Kurz nach Mitternacht am 18. und 20. Dezember war die Warteschlange für
+  kurze Zeit voll (2000 Blöcke); dadurch gingen keine Ereignisse verloren.
+- **Erstes macOS-Update.** Am 15. Dezember aktualisierte sich der Mac in der Nacht von macOS 27.2.1 auf 27.3.
+  KIAudit protokollierte den Neustart als Unterbruch von 7 Minuten und startete von selbst wieder. Der Funktionstest
+  nach dem Update (siehe [Installation](#installation)) war grün: Eine von Claude angelegte
+  Datei wurde weiterhin `claude-desktop` zugeordnet, die Hash-Kette war intakt.
+- **Externe Prüfungen.** Neben Claude, das den grössten Teil des Codes schrieb, haben ChatGPT, Mistral, Gemini,
+  DeepSeek und Google Antigravity den Code geprüft oder getestet; die Befunde stehen in
+  [docs/review-2026-12.md](docs/review-2026-12.md).
+
+Ein Agent, der etwas Unerwartetes tat, ist bisher nicht aufgefallen. Dafür ist ein Protokoll da, es heisst aber
+auch, dass die Warnungen bisher vor allem durch Tests geprüft sind, nicht durch echte Vorfälle.
 
 ## Was erfasst wird
 
@@ -108,7 +123,10 @@ zsh-Hook (root-eigene Datei, aus ~/.zshrc eingebunden) ─▶ ~/Library/Logs/KIA
 
 Zuordnung pro Ereignis: Der Prozess selbst passt auf ein Agentenprofil, sonst sein *responsible process* (so
 werden Schreibzugriffe aus Claudes Linux-VM erkannt), sonst ein Vorfahre im Prozessbaum, sonst «Benutzer».
-Die Profile stehen in `kiaudit/agenten.conf`. Ein neuer Agent ist ein neuer JSON-Eintrag.
+Die Profile stehen in `kiaudit/agenten.conf`. Ein neuer Agent ist ein neuer JSON-Eintrag. Mitgelieferte Profile:
+Claude Desktop, Claude Code, Gemini-App (mit Antigravity), Gemini CLI, Codex, GitHub Copilot (App und CLI), Hermes
+Agent, aider und Ollama (nur Inventar). Nur ein Teil davon ist auf einem echten Mac gemessen, siehe
+[docs/messungen.md](docs/messungen.md).
 
 Mehr dazu (auf Englisch): [docs/architektur.md](docs/architektur.md), [docs/messungen.md](docs/messungen.md)
 (Messungen, auf denen der Aufbau beruht), [docs/audit.md](docs/audit.md) (Audit vor der Installation und
@@ -163,6 +181,12 @@ umbenannte Felder würden die Auswertung still lahmlegen (erkannt wird nur eine 
 
 Entfernen mit `sudo bash deinstallieren.sh`. Das Skript fragt, ob die Protokolle bleiben sollen.
 
+### Update
+
+`git pull`, dann die Schritte 2 bis 4 mit der neuen Prüfsumme wiederholen. Der Installer hält den laufenden Daemon an
+und startet am Schluss die neue Version; dazwischen wird nichts protokolliert. Die Schritte ohne Pause durchgehen und
+prüfen, dass das Skript bis zum Ende läuft.
+
 ## Tests
 
 Alle Tests laufen ohne root unter macOS oder Linux, ab Python 3.7:
@@ -175,19 +199,19 @@ bash tests/alle_tests.sh
   Referenzausgaben (`tests/erwartet/`) verglichen. Die gekürzten Aufnahmen liefern genau dieselben Protokolle wie
   die Originale.
 - Künstliche Kernfälle, die Teile aus 2b (zsh-Abgleich, Inventar, Tagesbericht, Aufbewahrung) und ein Fall pro
-  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu 58 Fälle
-  aus den externen Reviews und dem Betrieb in den Versionen 2c-2 bis 2c-20
+  Audit-Korrektur (`tests/test_2c.py`, 14 Fälle; gegen die Vorversion 2b-1 schlagen alle fehl), dazu 59 Fälle
+  aus den externen Reviews und dem Betrieb in den Versionen 2c-2 bis 2c-22
   ([docs/review-2026-12.md](docs/review-2026-12.md)). Jeder Fall scheitert gegen die Version vor seiner Korrektur.
 - Ein synthetischer Lasttest (`tests/lasttest.py`) prüft Durchsatz und dass der Prozessbaum begrenzt bleibt. Er
   ersetzt keinen Probebetrieb auf einem echten Mac.
 
 Installer und Startprogramm lassen sich nur auf einem echten Mac prüfen.
 
-Für den Probebetrieb fasst `tests/werkzeuge/probebetrieb.py` die Protokolle seit dem letzten Lauf zusammen: Gesundheit
-von Daemon und eslogger, Hash-Kette, Warnungen mit «NEU» (in den 7 Tagen davor nicht vorgekommen), Lücken im
-Vergleich mit den Aufwachzeiten aus `pmset -g log`, Hinweise, Terminal, häufigste Ordner und Verlauf pro Tag. Es liest
-nur, braucht kein sudo (Admin-Konto) und schreibt die Zusammenfassung nach `~/Projekte/KIAudit-Archiv/probebetrieb/`
-(`--ausgabe`). Es ist kein Teil der Installation. Alles, was angeschaut werden muss, steht oben unter «Zu prüfen».
+Für die regelmässige Prüfung fasst `tests/werkzeuge/probebetrieb.py` die Protokolle seit dem letzten Lauf zusammen
+(höchstens 7 Tage, länger mit `--tage`): Gesundheit von Daemon und eslogger, Hash-Kette, Warnungen mit «NEU» (in den
+7 Tagen davor nicht vorgekommen), Lücken im Vergleich mit den Aufwachzeiten aus `pmset -g log`, Hinweise, Terminal,
+häufigste Ordner und Verlauf pro Tag. Es liest nur, braucht kein sudo (Admin-Konto) und schreibt die Zusammenfassung
+nach `~/Projekte/KIAudit-Archiv/probebetrieb/` (`--ausgabe`). Es ist kein Teil der Installation. Alles, was angeschaut werden muss, steht oben unter «Zu prüfen».
 Weil Agenten in diesen Ordner schreiben können, folgt das Skript dort keinem Symlink und meldet einen Merker
 (`letzter-lauf.txt`), der nicht zur letzten gespeicherten Zusammenfassung passt.
 
@@ -221,8 +245,9 @@ Im Einzelnen:
   «Benutzer». Gemessen im Dezember 2026: kein Feld zeigt auf den Aufrufer ([docs/messungen.md](docs/messungen.md)).
 - Jeder Prozess mit Benutzerrechten kann die Protokolle lesen (Gruppe admin) und den zsh-Hook fälschen. Das kann
   den Abgleich der getippten Befehle verfälschen, nicht die Programmstarts aus Endpoint Security.
-- Bei hoher Last kann die Auswertung in Python nicht nachkommen; Endpoint Security verwirft dann Ereignisse. Lücken
-  werden gemeldet, nicht verhindert. Dafür schreibt KIAudit alle 10 Minuten Kennzahlen.
+- Bei hoher Last kann die Auswertung in Python nicht nachkommen; Endpoint Security verwirft dann Ereignisse. Kurze
+  Spitzen (Aufwachen, ein Agent startet Hunderte Programme) können auch dann Lücken geben, wenn die Auswertung
+  nachkommt. Lücken werden gemeldet, nicht verhindert. Dafür schreibt KIAudit alle 10 Minuten Kennzahlen.
 - Die Auswertung läuft als root mit Festplattenvollzugriff; eine Trennung der Rechte gibt es noch nicht.
 - Die Hash-Kette zeigt Änderungen, verhindert sie aber nicht: Wer root hat, kann sie neu berechnen. Der Schutz
   beruht darauf, dass Agenten kein root haben.

@@ -19,6 +19,8 @@ als root. Architektur: `docs/architektur.md`. Messungen, auf denen die Erkennung
 - Echte eslogger-Aufnahmen nie einchecken. Nur über `tests/werkzeuge/reduzieren.py` und von Hand geprüft.
 - Nach jeder Änderung in `kiaudit/` die Prüfsummen neu schreiben (Befehl in `CONTRIBUTING.md`) und die
   Prüfsumme von `PRUEFSUMMEN.sha256` in `README.md` und `LIESMICH.md` nachführen.
+- Neue Version: `CHANGELOG.md` und `VERSIONEN.md` ergänzen, Versionsangabe (und Zahl der Testfälle) in `README.md`,
+  `LIESMICH.md` und `docs/architektur.md` nachführen. Messungen und Erfahrungen aus dem Betrieb: `docs/messungen.md`.
 
 ## Tests
 
@@ -27,7 +29,7 @@ bash tests/alle_tests.sh          # alles, ohne root, auch unter Linux
 bash tests/alle_tests.sh --neu    # Referenzen neu schreiben, nur nach gewollten Änderungen
 python3 tests/test_2c.py --code <ordner>   # Audit- und Review-Fälle gegen einen anderen Stand
 python3 tests/lasttest.py                  # synthetischer Lasttest
-python3 tests/werkzeuge/probebetrieb.py    # «kicheck»: Zusammenfassung für den Probebetrieb (nur lesen, auf dem Mac)
+python3 tests/werkzeuge/probebetrieb.py    # «kicheck»: Zusammenfassung für die regelmässige Prüfung (nur lesen, auf dem Mac)
 ```
 
 Nachspielen einer Aufnahme von Hand:

@@ -19,7 +19,7 @@ Severity: H = high, M = medium, L = low.
 | M5 | Dependency on `/usr/bin/python3` (Xcode licence after updates). | open; the installer checks before installing, the shared dependency with the notification service is documented (2c-6) |
 | M6 | The gap check depended on eslogger's exact text format. | fixed: regex allowing spaces, WARNUNG after 100 events without a sequence number |
 | L1 | Retention deleted before recording the hash. | fixed |
-| L2 | Queue of 200,000 lines (up to about 400 MB RAM on backlog). | fixed: 20,000 |
+| L2 | Queue of 200,000 lines (up to about 400 MB RAM on backlog). | fixed: 20,000 lines; since 2c-10 at most 2,000 blocks of up to 16 KB |
 | L3 | The notification service wrote its state every 5 s. | fixed: only on change |
 | L4 | The osascript fallback showed umlauts as `\u` sequences. | fixed |
 | L5 | A clock jump back across midnight produces a false chain error. | open (rare) |
