@@ -86,6 +86,8 @@ Classes:
   `arg_regex`, `signing_ids` and `team_ids`; all given parts must match (2c-2). On `exec`, ES reports the resolved
   path, so for Claude Code from the native installer `~/.local/share/claude/versions/<version>` instead of
   `~/.local/bin/claude`.
+  Since 2c-21 a desktop profile can carry such patterns too. `hermes` needs them: launchd starts its gateway through
+  `osascript`, so neither the responsible process nor the parent is the app.
 - **modellserver** (model server): local model server, inventory only.
 
 Own additions go into `agenten-lokal.conf` next to `agenten.conf` (2c-13). It may only contain `heikle_pfade` (a
@@ -94,7 +96,7 @@ overwrites it, so private paths survive updates and stay out of the repository. 
 or (when running as root) not owned by root or writable by others, the daemon ignores it and reports a WARNUNG.
 
 Shipped: `claude-desktop`, `github-copilot` (detection only), `gemini-desktop` (Google's Gemini app for macOS,
-since 2c-14), `claude-code`, `gemini-cli`, `codex`,
+since 2c-14), `hermes` (Hermes Agent by Nous Research, since 2c-21), `claude-code`, `gemini-cli`, `codex`,
 `copilot-cli`, `aider`, `ollama`. A new agent is a new entry.
 
 Per profile:

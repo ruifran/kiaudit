@@ -51,7 +51,7 @@ es2: 5
 2026-11-16 20:01:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 47, luecke_ereignisse 0 | 
 2026-11-16 20:01:00 | INFO | KIAudit | Daemon | Tagesbericht erstellt | claude-desktop: 3 Dateien, 1 Programm; 0 Warnungen | tagesbericht/2026-11-16.md
 2026-11-16 20:05:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
-2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-20, Nachspielen von es2.jsonl | 
+2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Daemon gestartet | Version 2c-21, Nachspielen von es2.jsonl | 
 2026-11-16 20:20:00 | INFO | KIAudit | Daemon | Überwachung unterbrochen: 14 Min. nicht aktiv (Daemon gestoppt oder Mac aus) | seit 2026-11-16 20:05:01 | 
 2026-11-16 20:30:00 | INFO | KIAudit | Kennzahlen | Kennzahlen | ereignisse_10min 3, baum 0, luecke_ereignisse 0 | 
 2026-11-16 20:36:01 | HINWEIS | KIAudit | Daemon | Daemon beendet | Ende der Aufnahme | 
@@ -100,7 +100,7 @@ Keine.
 |---|---|---|---|---|---|
 | ~/Library/LaunchAgents/ | com.beispiel.agent.plist | com.beispiel.agent | /Users/user/run.sh | 2026-11-16 19:00 |  |
 
-## Agenten-Konfiguration (14)
+## Agenten-Konfiguration (18)
 
 
 | Agent | Pfad | Inhalt | Grösse | zuletzt geändert | neueste Datei |
@@ -115,6 +115,10 @@ Keine.
 | gemini-cli | ~/.gemini/ | fehlt |  |  |  |
 | gemini-cli | ~/.gemini/settings.json | fehlt |  |  |  |
 | github-copilot | ~/.github-copilot-cli/ | fehlt |  |  |  |
+| hermes | ~/.hermes/SOUL.md | fehlt |  |  |  |
+| hermes | ~/.hermes/config.yaml | fehlt |  |  |  |
+| hermes | ~/.hermes/hooks/ | fehlt |  |  |  |
+| hermes | ~/.hermes/plugins/ | fehlt |  |  |  |
 | ollama | ~/.ollama/ | fehlt |  |  |  |
 | claude-desktop | ~/Library/Application Support/Claude/Claude Extensions/ | fehlt |  |  |  |
 | claude-desktop | ~/Library/Application Support/Claude/claude_desktop_config.json | mcpServers: keine | 0.0 KB | 2026-11-16 12:00 |  |
