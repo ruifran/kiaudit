@@ -14,7 +14,7 @@ Grundlage ist Apples Endpoint Security über `/usr/bin/eslogger`. KIAudit läuft
 die Standardbibliothek von Python 3.9 aus macOS und baut nie eine Netzwerkverbindung auf.
 
 > **Stand: experimentell.** KIAudit ist mit echten `eslogger`-Aufnahmen und künstlichen Ereignissen getestet
-> (siehe [Tests](#tests)). Version 2c-20 läuft auf einem echten Mac, der Probebetrieb begann am 9. Dezember 2026
+> (siehe [Tests](#tests)). Version 2c-21 läuft auf einem echten Mac, der Probebetrieb begann am 9. Dezember 2026
 > (siehe [Probebetrieb bisher](#probebetrieb-bisher)). Lies den Code, bevor du etwas installierst, das als root läuft.
 
 ## Probebetrieb bisher
@@ -136,8 +136,8 @@ Dateien vorher.
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-21:
-   `8ac72cb26f2ec7b9dc54ce1b26536abae5725c0b23fb1e1c9f2480dec0f7fba6`
+   SHA-256 von `kiaudit/PRUEFSUMMEN.sha256` für Version 2c-22:
+   `7919d1fcc28af6011b9d6b667f6a35a658776656733253e9d3fdfab494123a5a`
    Mit einer zweiten Quelle ausserhalb dieses Repos vergleichen (z.B. dem Wert, den du beim Durchsehen dieser
    Version notiert hast). Eine Prüfsumme, die nur neben dem Code steht, schützt vor Übertragungsfehlern, nicht vor
    jemandem, der das Repo ändern kann.

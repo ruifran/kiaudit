@@ -1724,6 +1724,8 @@ def fall_r52_hermes(code):
     schreiben(gw, hb + "state.db-wal")
     schreiben(gw, hb + "gateway_state.json", hb + ".gateway_state_ab12cd34.tmp")
     schreiben(gw, hb + "cron/ticker_heartbeat", hb + "cron/.hb_ab12cd34.tmp")
+    schreiben(gw, hb + ".space-probe-i8gu46p3")  # 2c-22: jede Minute angelegt und gelöscht
+    u.ev(gw, "unlink", {"target": datei(hb + ".space-probe-i8gu46p3")})
     schreiben(gw, hb + "skills/neu/SKILL.md")
     schreiben(gw, hb + "auth.json", hb + ".auth_ab12cd34.tmp")
     still = u.lesen("WARNUNGEN.log")
@@ -1752,7 +1754,7 @@ def fall_r52_hermes(code):
     w = u.lesen("WARNUNGEN.log").splitlines()
     pruef = {
         "Dateien": all(x in a for x in ("notiz.md", "abgeloest.md", "bild.png", "cua.txt", "skills/neu/SKILL.md")),
-        "Eigenbetrieb": not any(x in a for x in ("state.db", "gateway_state", "ticker_", "window-state")),
+        "Eigenbetrieb": not any(x in a for x in ("state.db", "gateway_state", "ticker_", "space-probe", "window-state")),
         "still": still == "",
         "config": sum(" | hermes | " in x and "config.yaml" in x for x in w) == 1,
         "hooks": any(" | hermes | " in x and "hooks/" in x for x in w),

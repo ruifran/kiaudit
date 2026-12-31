@@ -278,6 +278,12 @@ In 3 minutes the idle gateway rewrote `state/gateway.heartbeat` (6 times), `cron
 `cron/ticker_last_success` (4 each), `gateway_state.json` (3), `logs/agent.log` and `state.db-wal`. These are
 housekeeping. According to the source, temporary files are called `.<name>_<random>.tmp` or `.hb_<random>.tmp`.
 
-Not yet measured with eslogger: Hermes at work (files, tools, computer use), and whether `cua-driver` keeps running
+After installing 2c-21 (same day): the running gateway was recognised right after the daemon started, without a
+warning. It also creates and deletes `~/.hermes/.space-probe-<8 characters>` about once a minute, too short-lived for
+the listing above; housekeeping since 2c-22. A test order in the app («create `~/hermes-test.txt` with the terminal»)
+gave the file and every program started (`bash`, `mktemp`, `ls`, `cat` …) under `hermes`, write path «App», because
+the responsible process of these commands is the app.
+
+Not yet measured: computer use, and whether `cua-driver` keeps running
 after a session (its signal for a computer-use window is off until then). KIAudit sees only the Mac: what a Hermes on
 another machine does, for example on a NAS, is not logged.

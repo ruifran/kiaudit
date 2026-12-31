@@ -14,7 +14,7 @@ It is built on Apple's Endpoint Security framework via `/usr/bin/eslogger`, runs
 only the Python 3.9 standard library that ships with macOS, and never opens a network connection.
 
 > **Status: experimental.** KIAudit has been tested by replaying real `eslogger` recordings and synthetic events
-> (see [Tests](#tests)). Version 2c-20 runs on one real Mac; the trial run started on 9 December 2026 (see
+> (see [Tests](#tests)). Version 2c-21 runs on one real Mac; the trial run started on 9 December 2026 (see
 > [Trial run so far](#trial-run-so-far)). Expect rough edges. Read the code before you install anything that runs
 > as root.
 
@@ -188,8 +188,8 @@ KIAudit runs as root. Install it only from a folder that no AI agent can write t
    shasum -a 256 -c PRUEFSUMMEN.sha256
    shasum -a 256 PRUEFSUMMEN.sha256
    ```
-   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-21:
-   `8ac72cb26f2ec7b9dc54ce1b26536abae5725c0b23fb1e1c9f2480dec0f7fba6`
+   SHA-256 of `kiaudit/PRUEFSUMMEN.sha256` for version 2c-22:
+   `7919d1fcc28af6011b9d6b667f6a35a658776656733253e9d3fdfab494123a5a`
    Compare it with a second source outside this repository (for example the value you noted when you
    reviewed this version). A checksum stored only next to the code protects against transfer errors, not against
    someone who can change the repository.
