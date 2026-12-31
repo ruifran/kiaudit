@@ -97,7 +97,7 @@ The mass deletion line names the threshold (50), not the number of files.
 ## Trial run
 
 KIAudit has run on the author's Mac (macOS 27, one admin account plus a second test account) since 9 December
-2026 (installed that day), with Claude Desktop, Claude Code, the Gemini app with Google Antigravity, and Ollama
+2026 (installed that day), with Claude Desktop, Claude Code, the Gemini app with Google Antigravity and Ollama
 installed, and Hermes Agent since 23 December. The logs were checked every few days with
 `tests/werkzeuge/probebetrieb.py` (almost daily in the first week). The trial run passed on 31 December, after seven
 days in a row without an unexplained warning, with gaps only right after waking from sleep and an intact hash chain.
@@ -116,16 +116,16 @@ The check now runs once a week. What happened:
   (2c-17 to 2c-20, see [CHANGELOG.md](CHANGELOG.md)).
 - **Gaps are reported, not hidden.** After waking from sleep, especially with a login, Endpoint Security drops
   events (up to about 145,000 at once). These gaps appear in the logs; the check matches them with wake times
-  from `pmset -g log`. A few series of gaps came without a wake, for example on 16 December: a burst of file events and program
-  starts by Claude Code cost about 10,700 events, although the daemon itself kept up.
+  from `pmset -g log`. A few series of gaps came without a wake, for example on 16 December: a burst of file events
+  and program starts by Claude Code cost about 10,700 events, although the daemon itself kept up.
 - **Updating KIAudit pauses the log.** The installer stops the daemon and then waits for Enter at each step. During
   the update to 2c-22 it was left waiting, and 36 minutes were not logged (see [Update](#update)).
 - **Working with Claude Code produces many warnings.** On the first full working day with Claude Code
   (16 December) about 200 warnings came up, mostly its own files below `~/.claude/` (sessions, history, caches). They
   are deliberately not silenced.
 - **Load.** The busiest 10 minutes had about 3.1 million events (25 December); the daemon handled that without a gap,
-  with about 35 MB of memory. Shortly after midnight on
-  18 and 20 December the queue was briefly full (2,000 blocks); no events were lost through this.
+  with about 35 MB of memory. Shortly after midnight on 18 and 20 December the queue was briefly full (2,000 blocks);
+  no events were lost through this.
 - **First macOS update.** On 15 December the Mac updated itself overnight from macOS 27.2.1 to 27.3. KIAudit
   logged the restart as a 7-minute interruption and started again on its own. The function test after the update
   (see [Install](#install)) was green: a file created by Claude was still attributed to
