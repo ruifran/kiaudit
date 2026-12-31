@@ -74,19 +74,19 @@ Categories: **complete**, **partial**, **missing**, **not sensible**, **planned*
 | Privilege separation | planned (outlook) |
 | Santa for sensitive paths | planned (outlook) |
 | Dashboard, visualisation, cloud, own network monitoring | not sensible for this project |
-| Behaviour rules across several events | partial: mass change, mass deletion, sensitive paths, persistence, service stopped. Further correlation only after the trial run. |
+| Behaviour rules across several events | partial: mass change, mass deletion, sensitive paths, persistence, service stopped. Further correlation not planned. |
 
 ## 6. Tests
 
 | Topic | Status |
 |---|---|
-| Real recordings, synthetic core cases, 38 audit and review cases, load test | complete |
+| Real recordings, synthetic core cases, 73 audit, review and operation cases (2c-22), load test | complete |
 | PID reuse with a missed `exit` | complete (2c-3, R4) |
 | Garbled output from `ps`, `lsof`, `launchctl` | complete (2c-3, R8) |
 | Duplicate `global_seq_num` | complete (2c-3, R5; previously wrongly «Zähler neu begonnen» (counter restarted)) |
 | Fixes from review 3 | complete (2c-4, R9–R15; each case fails against 2c-3) |
 | Load test without prefilter | missing |
-| Real eslogger, installer, starter | planned (phases 3 and 6, only on the Mac) |
+| Real eslogger, installer, starter | done by hand on the Mac (installation 9 December 2026, trial run until 31 December); not automated |
 
 ## Further small items (2c-3)
 
@@ -107,5 +107,5 @@ Categories: **complete**, **partial**, **missing**, **not sensible**, **planned*
    (`messungen.md`, section 7).
 2. **Load test without prefilter**, figure in `messungen.md`.
 3. **Measurements on the Mac** (launchd start, signature of Claude Code and `setmode` volume have been measured
-   since December 2026) and trial run with the metrics. Belongs to phases 3 and 6.
+   since December 2026) and trial run with the metrics: done, see `messungen.md`, sections 5 to 7 and 10.
 4. **NAS copy** (phase 4), **privilege separation** and **Santa** (outlook).

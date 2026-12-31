@@ -1,6 +1,6 @@
 # Architecture
 
-Status: version 2c-16. Short summary in the [README](../README.md).
+Status: version 2c-22. Short summary in the [README](../README.md).
 
 Code, comments and log output are in German. German terms that appear in logs or in `agenten.conf` are quoted
 verbatim, with a translation in parentheses where it helps. The log levels are `INFO`, `HINWEIS` (notice) and
@@ -308,6 +308,9 @@ Access (by hand), notification service, daemon (in this order since 2c-13, so th
 report a missing notification service), check of the hash chain. `--nur-pruefen` (check only) changes
 nothing.
 
+An update runs the same script. It stops the daemon before it copies the files and waits for Enter at every step, so
+nothing is logged until the new daemon starts. The interruption appears in the system log.
+
 `deinstallieren.sh` removes everything and saves the last hash next to the logs, in case they are kept (2c, L7).
 
 ## Limits
@@ -333,8 +336,9 @@ nothing.
   the transport file and so falsify the matching of typed commands. The program starts from Endpoint Security are
   not affected.
 - Load peaks: if the Python processing cannot keep up, eslogger slows down and Endpoint Security drops events. This
-  is reported as a gap, but not prevented. How often this happens in everyday use has not been measured yet
-  (metrics, trial run).
+  is reported as a gap, but not prevented. In the trial run the daemon kept up even at about 3.1 million events in
+  10 minutes; the gaps came from Endpoint Security itself, after a wake or in short bursts by an agent
+  ([messungen.md](messungen.md#10-trial-run-december-2026)).
 - Processing runs as root with Full Disk Access (inherited from the starter). Input from the user's home folder is
   read without following symlinks, but there is no privilege separation.
 - Protection against forgery relies on agents not having root.
