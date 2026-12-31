@@ -3,6 +3,14 @@
 Versionen nach Projektabschnitt. Die Version steht in `VERSION` in `kiaudit/kiaudit_daemon.py` und in jeder
 Startzeile des Rohprotokolls.
 
+## 2c-22 (Dezember 2026)
+
+Befund nach der Installation von 2c-21. Nur Verbesserung einer bestehenden Funktion (Eigenbetrieb im Profil `hermes`).
+
+### Geändert
+- Der Gateway von Hermes legt etwa jede Minute `~/.hermes/.space-probe-<8 Zeichen>` an und löscht die Datei gleich
+  wieder (rund 1400 Zeilen am Tag im Agentenprotokoll). Sie zählt jetzt als Eigenbetrieb. Test R52 ergänzt.
+
 ## 2c-21 (Dezember 2026)
 
 Neues Profil `hermes` für Hermes Agent von Nous Research (Mac-App 1.1.1), gemessen am 31.12.2026.

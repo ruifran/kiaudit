@@ -26,6 +26,7 @@
 | 10.12.2026 | `fa1e20d` | KIAudit 2c-18: atomares Schreiben der Agenten-Konfiguration als eine HINWEIS-Zeile, Sammelzeile im Tagesbericht |
 | 10.12.2026 | `b3792d7` | KIAudit 2c-19: kein HINWEIS «zsh-Hook meldet keine Befehle mehr» beim Schliessen eines Terminal-Fensters |
 | 14.12.2026 | `c143f9d` | KIAudit 2c-20: Google-Caches der Gemini-App (`PHTPhenotype`, `CCTClearcutLogger`) als Eigenbetrieb |
-| 31.12.2026 | PR 35 | KIAudit 2c-21: Profil `hermes` (Hermes Agent, App und Gateway-Dienst) |
+| 31.12.2026 | `48e6e03` | KIAudit 2c-21: Profil `hermes` (Hermes Agent, App und Gateway-Dienst) |
+| 31.12.2026 | PR 36 | KIAudit 2c-22: Speicherplatz-Prüfung von Hermes (`.space-probe-…`) als Eigenbetrieb |
 
 Ab 2c-1r stehen die Einzelheiten jeder Version in [CHANGELOG.md](CHANGELOG.md). Neue Versionen: dort beschreiben und hier eine Zeile ergänzen.
